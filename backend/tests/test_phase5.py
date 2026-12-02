@@ -223,3 +223,17 @@ def test_purchase_return_reduces_stock(env):
         assert Batch.objects.get(pk=bid).quantity_available == 15
         assert StockMovement.objects.filter(movement_type="purchase_return", quantity_change=-5).exists()
     assert env["admin_b"].post("/api/v1/procurement/returns/", {"batch": bid, "quantity": 1, "reason": "x"}, format="json").status_code == 404
+
+
+def test_supplier_names_for_receiving_stock(env):
+    mk_supplier(env["admin"], "Zed Pharma", payment_details="Account 12345")
+    mk_supplier(env["admin"], "Alpha Medical")
+    mk_supplier(env["admin_b"], "Other Tenant Supplies")
+    User.objects.create_user("io@green.test", PW, tenant=env["g"], full_name="IO",
+                             role=env["g"].roles.get(code="inventory_officer"), branch=env["main"])
+    stock = api("greenlife", login("greenlife", "io@green.test", PW).data["tokens"]["access"])
+    r = stock.get("/api/v1/suppliers/names/")  # no procurement access, yet the list is needed to receive stock
+    assert r.status_code == 200, r.data
+    assert r.data == [{"name": "Alpha Medical", "status": "active"}, {"name": "Zed Pharma", "status": "active"}]
+    assert stock.get("/api/v1/suppliers/").status_code == 403
+    assert env["cash"].get("/api/v1/suppliers/names/").status_code == 403

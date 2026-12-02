@@ -4,6 +4,7 @@ from . import views as v
 
 urlpatterns = [
     path("suppliers/", v.SupplierListCreateView.as_view()),
+    path("suppliers/names/", v.SupplierNamesView.as_view()),
     path("suppliers/<int:pk>/", v.SupplierDetailView.as_view()),
     path("procurement/requisitions/", v.RequisitionListCreateView.as_view()),
     path("procurement/requisitions/<int:pk>/submit/", v.RequisitionSubmit.as_view()),

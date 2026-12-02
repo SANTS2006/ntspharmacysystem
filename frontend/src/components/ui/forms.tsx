@@ -1,10 +1,11 @@
 /** Form building blocks shared by every add / edit dialog: labelled fields with placeholders, password visibility and colour pickers. */
-import { Eye, EyeOff, LocateFixed } from "lucide-react";
+import { Eye, EyeOff, LocateFixed, ScanBarcode } from "lucide-react";
 import { forwardRef, useId, useState, type InputHTMLAttributes, type ReactNode } from "react";
+import { BarcodeScanner } from "../BarcodeScanner";
 
 export interface FieldDef {
   name: string; label: string;
-  type?: "text" | "number" | "email" | "password" | "tel" | "url" | "date" | "time" | "datetime-local" | "month" | "textarea" | "select" | "checkbox" | "file" | "color" | "location";
+  type?: "text" | "number" | "email" | "password" | "tel" | "url" | "date" | "time" | "datetime-local" | "month" | "textarea" | "select" | "checkbox" | "file" | "color" | "location" | "barcode";
   options?: [string, string][]; defaultValue?: string | number | boolean | null; required?: boolean; placeholder?: string; hint?: ReactNode;
   min?: number | string; max?: number | string; step?: string; maxLength?: number; minLength?: number; accept?: string; wide?: boolean; autoComplete?: string;
 }
@@ -76,6 +77,24 @@ function LocationInput({ label, value, onChange }: { label: string; value: strin
   );
 }
 
+/** A barcode field: typed, filled by a USB scanner, or read with the camera. */
+function BarcodeInput({ label, value, hint, error, required, onChange }: { label: string; value: string; hint?: ReactNode; error?: string; required: boolean; onChange: (v: string) => void }) {
+  const id = useId();
+  const [scanning, setScanning] = useState(false);
+  return (
+    <div>
+      <label htmlFor={id} className="field-label">{label}</label>
+      <div className="mt-1.5 flex gap-2">
+        {/* a USB scanner ends with Enter, which must not submit the half-filled form */}
+        <input id={id} className="min-w-0 flex-1" value={value} required={required} maxLength={32} placeholder={placeholderFor(label)} aria-invalid={error ? true : undefined} onChange={(e) => onChange(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") e.preventDefault(); }} />
+        <button type="button" className="btn btn-outline" onClick={() => setScanning(true)}><ScanBarcode size={16} aria-hidden />Scan</button>
+      </div>
+      {error ? <span role="alert" className="mt-1 block text-xs text-danger">{error}</span> : hint && <span className="mt-1 block text-xs text-muted">{hint}</span>}
+      {scanning && <BarcodeScanner onClose={() => setScanning(false)} onScan={(code) => { onChange(code); setScanning(false); }} />}
+    </div>
+  );
+}
+
 export function initialValues(fields: FieldDef[]): Values {
   return Object.fromEntries(fields.map((f) => [f.name, f.type === "checkbox" ? (f.defaultValue ? "true" : "") : f.type === "color" ? String(f.defaultValue || "#0c54cc") : String(f.defaultValue ?? "")]));
 }
@@ -92,6 +111,7 @@ export function FormFields({ fields, values, set, setFile, errors = {} }: { fiel
           return <label key={f.name} className="flex items-start gap-2.5 text-sm sm:col-span-2"><input type="checkbox" className="mt-0.5" checked={values[f.name] === "true"} onChange={(e) => set(f.name, e.target.checked ? "true" : "")} /><span>{f.label}{f.hint && <span className="block text-xs text-muted">{f.hint}</span>}</span></label>;
         }
         if (f.type === "location") return <LocationInput key={f.name} label={f.label} value={values[f.name] ?? ""} onChange={(v) => set(f.name, v)} />;
+        if (f.type === "barcode") return <BarcodeInput key={f.name} label={f.label} value={values[f.name] ?? ""} hint={f.hint} error={error} required={required} onChange={(v) => set(f.name, v)} />;
         if (f.type === "color") return <div key={f.name}><ColorPicker label={f.label} value={values[f.name]} onChange={(v) => set(f.name, v)} />{error && <p role="alert" className="mt-1 text-xs text-danger">{error}</p>}</div>;
         const placeholder = f.placeholder ?? placeholderFor(f.label);
         const text = { ...common, value: values[f.name] ?? "", placeholder, maxLength: f.maxLength, minLength: f.minLength, onChange: (e: { target: { value: string } }) => set(f.name, e.target.value) };

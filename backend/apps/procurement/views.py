@@ -74,6 +74,15 @@ class SupplierListCreateView(Base, ListCreateAPIView):
         audit.record("procurement.supplier_created", actor=self.request.user, target=sup, request=self.request)
 
 
+class SupplierNamesView(Base, APIView):
+    """Every registered supplier's name, for the receive-stock list. Stock staff need no procurement access
+    for this, and nothing but the name and status is returned."""
+    required_permissions = {"GET": "inventory.manage"}
+
+    def get(self, request):
+        return Response(list(Supplier.objects.order_by("name").values("name", "status")))
+
+
 class SupplierDetailView(Base, RetrieveUpdateAPIView):
     serializer_class = SupplierSerializer
     required_permissions = {"GET": "procurement.view", "PATCH": "procurement.manage"}

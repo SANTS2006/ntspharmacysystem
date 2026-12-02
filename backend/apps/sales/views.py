@@ -171,10 +171,11 @@ class ProductSearchView(Base, APIView):
         elif q := request.query_params.get("search"):
             from django.db.models import Q
             qs = qs.filter(Q(name__icontains=q) | Q(generic_name__icontains=q) | Q(brand_name__icontains=q) | Q(barcode=q) | Q(sku__iexact=q))
-        else:
-            qs = qs.none()
-        return Response([{"id": m.pk, "name": m.name, "strength": m.strength, "dosage_form": m.dosage_form, "barcode": m.barcode, "price": m.selling_price,
-                          "tax_rate": m.tax_rate, "stock": m.stock, "requires_prescription": m.requires_prescription, "classification": m.classification} for m in qs[:30]])
+        # with neither: the whole active catalogue, which the till browses and filters
+        return Response([{"id": m.pk, "name": m.name, "generic_name": m.generic_name, "brand_name": m.brand_name, "strength": m.strength, "dosage_form": m.dosage_form,
+                          "barcode": m.barcode, "sku": m.sku, "category": m.category_id, "category_name": m.category.name, "image": m.image.url if m.image else None,
+                          "price": m.selling_price, "tax_rate": m.tax_rate, "stock": m.stock, "requires_prescription": m.requires_prescription,
+                          "classification": m.classification} for m in qs.order_by("name", "id")])
 
 
 class PendingDispensingsView(Base, APIView):

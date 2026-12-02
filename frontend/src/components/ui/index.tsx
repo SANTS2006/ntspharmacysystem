@@ -89,6 +89,9 @@ export function BarList({ items, format = (n) => n.toLocaleString(), empty = "No
   );
 }
 
+/** Open dialogs, oldest first. */
+const openDialogs: object[] = [];
+
 export function Modal({ title, onClose, children, footer, size = "md" }: { title: string; onClose: () => void; children: ReactNode; footer?: ReactNode; size?: "md" | "lg" }) {
   const ref = useRef<HTMLDivElement>(null);
   const close = useRef(onClose);
@@ -96,7 +99,9 @@ export function Modal({ title, onClose, children, footer, size = "md" }: { title
   useEffect(() => {
     const prev = document.activeElement as HTMLElement | null;
     ref.current?.focus();
+    const me = {}; openDialogs.push(me);
     const onKey = (e: KeyboardEvent) => {
+      if (openDialogs[openDialogs.length - 1] !== me) return;
       if (e.key === "Escape") close.current();
       if (e.key === "Tab" && ref.current) { // keep keyboard focus inside the dialog
         const f = [...ref.current.querySelectorAll<HTMLElement>('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])')].filter((el) => !el.hasAttribute("disabled"));
@@ -107,7 +112,7 @@ export function Modal({ title, onClose, children, footer, size = "md" }: { title
     };
     document.addEventListener("keydown", onKey);
     document.body.style.overflow = "hidden";
-    return () => { document.removeEventListener("keydown", onKey); document.body.style.overflow = ""; prev?.focus(); };
+    return () => { document.removeEventListener("keydown", onKey); openDialogs.splice(openDialogs.indexOf(me), 1); if (!openDialogs.length) document.body.style.overflow = ""; prev?.focus(); };
   }, []);
   return createPortal(
     <div className="backdrop animate-fade fixed inset-0 z-[80] grid place-items-end p-0 sm:place-items-center sm:p-4" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>

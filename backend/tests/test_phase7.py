@@ -343,6 +343,7 @@ def test_product_search_barcode_and_tenant_isolation(env):
     r = env["c1"].get("/api/v1/pos/products/?barcode=6001234567").data
     assert len(r) == 1 and r[0]["stock"] == 8 and r[0]["requires_prescription"] is False
     assert [m["name"] for m in env["c1"].get("/api/v1/pos/products/?search=amox").data] == ["Amoxicillin"]
-    assert env["c1"].get("/api/v1/pos/products/").data == []
+    everything = env["c1"].get("/api/v1/pos/products/").data  # the till lists the whole active catalogue
+    assert {"Amoxicillin", "Paracetamol"} <= {m["name"] for m in everything} and all(m["category_name"] for m in everything)
     assert env["admin_b"].get("/api/v1/pos/products/?search=para").data == []  # another pharmacy never sees this catalogue
     assert Medicine.all_objects.filter(tenant=env["b"]).count() == 0

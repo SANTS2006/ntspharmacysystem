@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowDownToLine, ArrowUpFromLine, Banknote, CheckCircle2, CreditCard, FileText, Landmark, Lock, Mail, Minus, Plus, Printer, ScanBarcode, Search, ShoppingCart, Smartphone, Trash2, Wallet } from "lucide-react";
+import { ArrowDownToLine, ArrowUpFromLine, Banknote, CheckCircle2, CreditCard, FileText, Landmark, Lock, Mail, Minus, Pill, Plus, Printer, ScanBarcode, Search, ShoppingCart, Smartphone, Trash2, Wallet } from "lucide-react";
 import { useCallback, useRef, useState } from "react";
+import { BarcodeScanner } from "../../components/BarcodeScanner";
 import { Loading, Modal, PageHeader, StatusBadge, errorMessage, placeholderFor, useConfirm, usePrompt, useToast } from "../../components/ui";
 import { ServerTable } from "../../components/ui/ServerTable";
 import { dateTime } from "../../lib/format";
@@ -9,7 +10,7 @@ import { api, openProtectedFile } from "../../lib/api";
 import { useAuth } from "../../lib/auth";
 
 interface Page<T> { count: number; next: string | null; previous: string | null; results: T[] }
-interface Product { id: number; name: string; strength: string; price: string; tax_rate: string; stock: number; requires_prescription: boolean }
+interface Product { id: number; name: string; generic_name: string; brand_name: string; sku: string; barcode: string; category: number; category_name: string; image: string | null; strength: string; price: string; tax_rate: string; stock: number; requires_prescription: boolean }
 interface Shift { id: number; status: string; opening_cash: string; expected_cash: string; totals: { sales_count: number; sales_total: string; cash_received: string; cash_refunds: string; expected_cash: string }; cash_movements: { id: number; kind: string; amount: string; status: string }[] }
 interface SaleRow { id: number; reference_number: string; status: string; total: string; amount_paid: string; balance: string; customer_name: string; created_at: string; cashier_name: string }
 interface SaleDetail extends SaleRow { receipt_number: string; lines: { id: number; name: string; quantity: number; quantity_returned: number; line_total: string }[] }
@@ -57,8 +58,28 @@ export default function PosPage() {
   const [tender, setTender] = useState({ method: "cash", amount: "", reference: "" }); const [payments, setPayments] = useState<{ method: string; amount: string; reference: string }[]>([]);
   const [customer, setCustomer] = useState(""); const idemKey = useRef(crypto.randomUUID());
   const searchBox = useRef<HTMLInputElement>(null);
-  const results = useQuery({ queryKey: ["pos-search", term], queryFn: () => api<Product[]>(`/pos/products/?${/^\d{6,}$/.test(term) ? "barcode" : "search"}=${encodeURIComponent(term)}`), enabled: term.length >= 2 && !!shift.data });
+  const [category, setCategory] = useState(""); const [scanning, setScanning] = useState(false);
+  const catalogue = useQuery({ queryKey: ["pos-catalogue", shift.data?.id], queryFn: () => api<Product[]>("/pos/products/"), enabled: !!shift.data });
+  const categories = [...new Map((catalogue.data ?? []).map((p) => [p.category, p.category_name])).entries()].sort((a, b) => a[1].localeCompare(b[1]));
+  const needle = term.trim().toLowerCase();
+  const shown = (catalogue.data ?? []).filter((p) => (!category || String(p.category) === category) && (!needle || [p.name, p.generic_name, p.brand_name, p.strength, p.barcode, p.sku].some((v) => v?.toLowerCase().includes(needle))));
   const addProduct = (p: Product) => { if (p.requires_prescription) { setMsg({ ok: false, t: `${p.name} needs a pharmacist to dispense it against an approved prescription first.` }); return; } setMsg(null); setCart((c) => c.some((l) => l.product.id === p.id) ? c.map((l) => l.product.id === p.id ? { ...l, quantity: l.quantity + 1 } : l) : [...c, { product: p, quantity: 1, discount_pct: 0 }]); setTerm(""); searchBox.current?.focus(); };
+  /** Asks the server for exactly this barcode, so a medicine added a moment ago is found too. */
+  const scanned = async (code: string) => {
+    setScanning(false);
+    try {
+      const [p] = await api<Product[]>(`/pos/products/?barcode=${encodeURIComponent(code)}`);
+      if (!p) { setMsg({ ok: false, t: `No medicine has the barcode ${code}.` }); toast(`No medicine has the barcode ${code}.`, "error"); }
+      else if (p.stock <= 0) { setMsg({ ok: false, t: `${p.name} is out of stock at this branch.` }); toast(`${p.name} is out of stock.`, "error"); }
+      else { addProduct(p); if (!p.requires_prescription) toast(`${p.name} added to the cart.`); else toast(`${p.name} needs a prescription.`, "error"); }
+    } catch (e) { fail(e); }
+  };
+  const onEnter = () => {
+    const exact = (catalogue.data ?? []).find((p) => needle && [p.barcode, p.sku].some((v) => v?.toLowerCase() === needle));
+    const pick = exact ?? (needle && shown.length === 1 ? shown[0] : undefined);
+    if (pick && pick.stock > 0) addProduct(pick);
+    else if (pick) setMsg({ ok: false, t: `${pick.name} is out of stock at this branch.` });
+  };
   const patchLine = (id: number, patch: Partial<CartLine>) => setCart((c) => c.map((x) => (x.product.id === id ? { ...x, ...patch } : x)));
   const pend = pending.data?.filter((d) => billing.includes(d.id)) ?? [];
   // Display estimate only: the server recomputes every amount.
@@ -143,27 +164,35 @@ export default function PosPage() {
         <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_26rem]">
           <div className="space-y-4">
             <section aria-label="Find medicines" className="card p-4">
-              <div className="relative">
-                <Search size={18} aria-hidden className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
-                <input ref={searchBox} autoFocus aria-label="Search products or scan a barcode" placeholder="Enter your medicine name or scan a barcode" className="w-full py-3 pl-11 pr-11 !text-base" value={term} onChange={(e) => setTerm(e.target.value)}
-                  onKeyDown={(e) => { if (e.key === "Enter" && results.data?.length === 1) { e.preventDefault(); addProduct(results.data[0]); } }} />
-                <ScanBarcode size={20} aria-hidden className="pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
+              <div className="flex flex-wrap gap-2">
+                <div className="relative min-w-56 flex-1">
+                  <Search size={18} aria-hidden className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
+                  <input ref={searchBox} autoFocus aria-label="Search medicines or scan a barcode" placeholder="Enter your medicine name or scan a barcode" className="w-full py-3 pl-11 !text-base" value={term} onChange={(e) => setTerm(e.target.value)}
+                    onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); onEnter(); } }} />
+                </div>
+                <select aria-label="Filter by category" className="min-w-44" value={category} onChange={(e) => setCategory(e.target.value)}><option value="">All categories</option>{categories.map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select>
+                <button type="button" className="btn btn-primary" onClick={() => setScanning(true)}><ScanBarcode size={18} aria-hidden />Scan barcode</button>
               </div>
-              {term.length < 2 && <p className="px-1 pt-6 pb-4 text-center text-sm text-muted">Type at least two characters or scan a barcode to find medicines.</p>}
-              {results.isFetching && <p role="status" className="pt-3 text-sm text-muted">Searching…</p>}
-              {term.length >= 2 && results.data?.length === 0 && <p className="pt-6 pb-4 text-center text-sm text-muted">No medicines match “{term}”.</p>}
-              {results.isError && <p role="alert" className="alert alert-error mt-3">{errText(results.error)}</p>}
-              {!!results.data?.length && (
-                <ul className="mt-4 grid gap-3 sm:grid-cols-2 2xl:grid-cols-3">
-                  {results.data.map((p) => (
-                    <li key={p.id}>
-                      <button type="button" onClick={() => addProduct(p)} className="flex h-full w-full flex-col rounded-xl border border-line bg-white p-3.5 text-left transition hover:border-primary hover:shadow-md">
-                        <span className="flex items-start justify-between gap-2"><span className="font-semibold leading-snug">{p.name}</span>{p.requires_prescription && <span className="badge badge-danger">Rx</span>}</span>
-                        <span className="text-xs text-muted">{p.strength}</span>
-                        <span className="mt-3 flex items-end justify-between"><span className="text-lg font-bold tabular-nums text-primary">{p.price}</span><span className={`text-xs font-medium ${p.stock <= 0 ? "text-danger" : "text-muted"}`}>{p.stock} in stock</span></span>
-                      </button>
-                    </li>))}
-                </ul>)}
+              {catalogue.isLoading ? <div className="mt-4"><Loading rows={3} /></div>
+                : catalogue.isError ? <p role="alert" className="alert alert-error mt-4">{errText(catalogue.error)}</p>
+                  : !shown.length ? <p className="py-8 text-center text-sm text-muted">{catalogue.data?.length ? "No medicine matches your search." : "No medicines are registered yet."}</p>
+                    : <>
+                      <p className="mt-3 text-xs text-muted" role="status">{shown.length} medicine{shown.length === 1 ? "" : "s"}</p>
+                      <ul aria-label="Medicines" className="mt-2 grid max-h-[34rem] gap-3 overflow-y-auto p-0.5 sm:grid-cols-2 2xl:grid-cols-3">
+                        {shown.map((p) => (
+                          <li key={p.id}>
+                            <button type="button" disabled={p.stock <= 0} onClick={() => addProduct(p)} className="card card-hover flex h-full w-full items-start gap-3 p-3 text-left disabled:cursor-not-allowed disabled:opacity-55">
+                              {p.image ? <img src={p.image} alt="" loading="lazy" className="h-12 w-12 shrink-0 rounded-lg object-cover" /> : <span className="grid h-12 w-12 shrink-0 place-items-center rounded-lg bg-teal-50 text-teal-700"><Pill size={20} aria-hidden /></span>}
+                              <span className="min-w-0 flex-1">
+                                <b className="block text-sm leading-5">{p.name} <span className="font-normal text-muted">{p.strength}</span></b>
+                                <span className="block truncate text-xs text-muted">{p.category_name}</span>
+                                <span className="mt-1.5 flex flex-wrap items-center justify-between gap-1"><strong className="tabular-nums">{money(Number(p.price))}</strong><span className={`badge ${p.stock <= 0 ? "badge-danger" : "badge-success"}`}>{p.stock <= 0 ? "Out of stock" : `${p.stock} in stock`}</span></span>
+                                {p.requires_prescription && <span className="badge badge-warning mt-1">Prescription only</span>}
+                              </span>
+                            </button>
+                          </li>))}
+                      </ul>
+                    </>}
             </section>
             {!!pending.data?.length && (
               <section className="card p-4">
@@ -238,6 +267,7 @@ export default function PosPage() {
           </section>
         </Modal>)}
 
+      {scanning && <BarcodeScanner onScan={scanned} onClose={() => setScanning(false)} />}
       {collecting && <MobileMoneyDialog suggested={Math.max(0, est - tendered)} customer={customer} currency={momo.data?.currency ?? ""} onPaid={useCollection} onClose={() => setCollecting(false)} />}
       {(can("sales.view_branch") || can("sales.view_own")) && <section className="space-y-3">
         <h2 className="section-title">{can("sales.view_branch") ? "Branch sales" : "My sales"}</h2>
