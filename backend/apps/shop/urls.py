@@ -14,6 +14,7 @@ urlpatterns = [
     path("shop/google/", v.GoogleView.as_view()),
     path("shop/verify-email/", v.VerifyEmailView.as_view()),
     path("shop/resend-code/", v.ResendCodeView.as_view()),
+    path("shop/change-email/", v.ChangeEmailView.as_view()),
     path("shop/me/", v.MeView.as_view()),
     path("shop/summary/", v.SummaryView.as_view()),
     path("shop/orders/", v.ShopOrdersView.as_view()),

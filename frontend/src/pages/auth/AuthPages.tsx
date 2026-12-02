@@ -14,6 +14,7 @@ import { SystemNotFound } from "../../components/NotFound";
 import { ErrorState, errorMessage } from "../../components/ui";
 import { ApiError, api, changePassword, fetchMe, login, setTokens, type User } from "../../lib/api";
 import { useAuth } from "../../lib/auth";
+import { useCart } from "../../lib/cart";
 import { PHARMACY_POINTS, brandOf, homeFor, useSiteQuery, type Site } from "../../lib/site";
 
 const strong = z.string().min(10, "Use at least 10 characters.").regex(/[A-Za-z]/, "Include a letter.").regex(/\d/, "Include a number.");
@@ -112,22 +113,41 @@ export function RegisterPage() {
 export function VerifyEmailPage() {
   const { slug = "" } = useParams(); const nav = useNavigate(); const { user, loading, setUser } = useAuth();
   const [code, setCode] = useState(""); const [msg, setMsg] = useState<{ ok: boolean; t: string } | null>(null); const [busy, setBusy] = useState(false);
+  const [newEmail, setNewEmail] = useState<string | null>(null); // null = not editing
+  const cart = useCart(slug);
   if (loading) return <PageLoader />;
   if (!user || user.tenant_slug !== slug) return <Navigate to={`/${slug}/login`} replace />;
-  if (user.email_verified) return <Navigate to={homeFor(user)} replace />;
+  // someone who signed up in the middle of shopping goes back to their cart
+  if (user.email_verified) return <Navigate to={user.role === "customer" && cart.count > 0 ? `/${slug}/checkout` : homeFor(user)} replace />;
+  const changeEmail = async (e: React.FormEvent) => {
+    e.preventDefault(); setBusy(true);
+    try {
+      await api("/shop/change-email/", { method: "POST", body: { email: newEmail?.trim() }, tenant: slug });
+      const me = await fetchMe(slug); setUser(me); setNewEmail(null); setCode(""); setMsg({ ok: true, t: `A new code has been sent to ${me.email}.` });
+    } catch (e2) { setMsg({ ok: false, t: errorMessage(e2) }); }
+    setBusy(false);
+  };
   const verify = async (e: React.FormEvent) => {
     e.preventDefault(); setBusy(true);
-    try { await api("/shop/verify-email/", { method: "POST", body: { code: code.trim().toUpperCase() }, tenant: slug }); const me = await fetchMe(slug); setUser(me); nav(homeFor(me), { replace: true }); }
+    try { await api("/shop/verify-email/", { method: "POST", body: { code: code.trim().toUpperCase() }, tenant: slug }); const me = await fetchMe(slug); setUser(me); }
     catch (e2) { setMsg({ ok: false, t: errorMessage(e2) }); setBusy(false); }
   };
   const resend = () => api("/shop/resend-code/", { method: "POST", tenant: slug }).then(() => setMsg({ ok: true, t: "A new code has been sent." })).catch((e) => setMsg({ ok: false, t: errorMessage(e) }));
   return (
     <Branded slug={slug}>{({ brand, extra }) => (
       <AuthShell {...extra} brand={brand} icon={MailCheck} title="Verify your email" subtitle={`Enter the 6-character code we sent to ${user.email}.`} footer={<button type="button" onClick={resend} className={link}>Send a new code</button>}>
+        {newEmail === null ? <>
         <form onSubmit={verify} className="space-y-4"><Notice message={msg?.t ?? null} ok={msg?.ok} />
           <input aria-label="Verification code" required maxLength={6} minLength={6} autoComplete="one-time-code" className="w-full !min-h-16 !rounded-xl text-center !text-3xl font-bold uppercase tracking-[0.5em] placeholder:!text-base placeholder:!tracking-normal" placeholder="Enter your code" value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} />
           <SubmitButton busy={busy} icon={ShieldCheck}>Verify email</SubmitButton>
         </form>
+          <p className="mt-4 text-center text-sm text-muted">Wrong email address? <button type="button" className={link} onClick={() => { setNewEmail(user.email); setMsg(null); }}>Edit email</button></p>
+        </> : (
+          <form onSubmit={changeEmail} className="space-y-4"><Notice message={msg?.t ?? null} ok={msg?.ok} />
+            <label className="field-label">Correct email address<input type="email" required autoFocus autoComplete="email" className="mt-1.5 w-full" placeholder="Enter your email" value={newEmail} onChange={(e) => setNewEmail(e.target.value)} /></label>
+            <SubmitButton busy={busy} icon={Send}>Save and send a new code</SubmitButton>
+            <button type="button" className="btn btn-outline w-full" onClick={() => { setNewEmail(null); setMsg(null); }}>Cancel</button>
+          </form>)}
       </AuthShell>)}
     </Branded>
   );

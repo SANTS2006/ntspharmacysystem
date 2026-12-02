@@ -233,6 +233,21 @@ class ResendCodeView(TenantContextMixin, APIView):
         return Response(status=202)
 
 
+class ChangeEmailView(TenantContextMixin, APIView):
+    permission_classes = [IsCustomer]
+    throttle_scope = "sensitive"
+
+    def get_throttles(self):
+        return [ScopedRateThrottle()]
+
+    def post(self, request):
+        s = serializers.Serializer(data=request.data)
+        s.fields["email"] = serializers.EmailField()
+        s.is_valid(raise_exception=True)
+        services.change_unverified_email(request.user, s.validated_data["email"], request)
+        return Response({"user": UserSerializer(request.user).data})
+
+
 # ======================= customer profile =======================
 class ProfileSerializer(serializers.ModelSerializer):
     full_name = serializers.CharField(source="user.full_name", max_length=200)

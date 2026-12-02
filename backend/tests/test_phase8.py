@@ -438,3 +438,44 @@ def test_customer_profile_validation_and_email_immutable(env):
     assert User.objects.get(email="cust@example.com").phone == "088"
     assert cl.patch("/api/v1/shop/me/", {"delivery_addresses": [{"label": "x"}]}, format="json").status_code == 400
     assert cl.patch("/api/v1/shop/me/", {"notification_prefs": {"admin": True}}, format="json").status_code == 400
+
+
+# ---------------- return from the payment page, and correcting a mistyped email ----------------
+def test_payment_provider_may_post_the_customer_back(settings, tmp_path):
+    from django.test import Client
+    (tmp_path / "index.html").write_text("<!doctype html><title>x</title><div id=root></div>", encoding="utf-8")
+    settings.FRONTEND_DIST = tmp_path
+    browser = Client(enforce_csrf_checks=True)
+    for outcome in ("return", "cancelled"):
+        path = f"/greenlife/account/orders/1?payment={outcome}"
+        r = browser.post(path, {"anything": "from the provider"})
+        assert r.status_code == 303 and r["Location"] == path, r.content
+    sneaky = browser.post("/%2Fevil.example/x")["Location"]  # a path of //evil.example/x
+    assert sneaky.startswith("/") and not sneaky.startswith("//"), sneaky  # never off-site
+
+
+def test_unverified_customer_can_correct_their_email(env, settings):
+    def signup(email):
+        r = api("greenlife").post("/api/v1/shop/register/", {"email": email, "password": CPW, "full_name": "Typo Person", "terms_accepted": True}, format="json")
+        assert r.status_code == 201, r.data
+        return api("greenlife", r.data["tokens"]["access"])
+
+    def code():
+        m = [x for x in mail.outbox if "verification code" in x.subject.lower()][-1]
+        return m.to[0], m.subject.rsplit(" ", 1)[-1]
+
+    signup("taken@example.com")
+    cl = signup("typo@exmaple.com")
+    wrong_to, wrong_code = code()
+    assert wrong_to == "typo@exmaple.com"
+    for bad in ("taken@example.com", "typo@exmaple.com", "not-an-email"):
+        assert cl.post("/api/v1/shop/change-email/", {"email": bad}, format="json").status_code == 400
+    r = cl.post("/api/v1/shop/change-email/", {"email": " Typo@Example.com "}, format="json")
+    assert r.status_code == 200 and r.data["user"]["email"] == "typo@example.com", r.data
+    to, new_code = code()
+    assert to == "typo@example.com" and new_code != wrong_code
+    assert cl.post("/api/v1/shop/verify-email/", {"code": wrong_code}, format="json").status_code == 400  # the old code is dead
+    assert cl.post("/api/v1/shop/verify-email/", {"code": new_code}, format="json").status_code == 200
+    assert cl.post("/api/v1/shop/change-email/", {"email": "another@example.com"}, format="json").status_code == 400  # closed once verified
+    assert env["cash"].post("/api/v1/shop/change-email/", {"email": "x@example.com"}, format="json").status_code == 403
+

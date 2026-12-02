@@ -1,3 +1,4 @@
+from django.views.decorators.csrf import csrf_exempt
 from rest_framework.exceptions import PermissionDenied
 from rest_framework.generics import GenericAPIView
 
@@ -48,10 +49,17 @@ class TenantAPIView(TenantContextMixin, GenericAPIView):
     pass
 
 
+@csrf_exempt  # changes nothing: a POST here is only a browser being sent back to a page
 def spa_index(request, *args, **kwargs):
     """Serve the built React app's index.html for client-side routes (no-store so a deploy is picked up immediately)."""
     from django.conf import settings
-    from django.http import Http404, HttpResponse
+    from django.http import Http404, HttpResponse, HttpResponseRedirect
+    if request.method == "POST":
+        # The mobile money checkout posts the customer back to the success or cancel address. Ask for the same page again
+        # with GET. One leading slash only, so the redirect can never leave this site.
+        back = HttpResponseRedirect("/" + request.get_full_path().lstrip("/"))
+        back.status_code = 303
+        return back
     index = settings.FRONTEND_DIST / "index.html"
     if not index.exists():
         raise Http404("Frontend build not found.")

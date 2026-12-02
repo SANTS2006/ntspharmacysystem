@@ -77,6 +77,22 @@ def send_verification_code(user: User, *, respect_cooldown=True) -> None:
                html_body=render_branded_html(title="Verify your email", pharmacy=tenant, paragraphs=["Use this code to verify your email address.", f"It expires in {settings.EMAIL_CODE_TTL_MINUTES} minutes. If you did not request it, ignore this email."], code=code))
 
 
+@transaction.atomic
+def change_unverified_email(user: User, email: str, request=None) -> None:
+    """For a mistake made on the sign-up form. Once an address is verified this route is closed."""
+    if user.email_verified:
+        raise ValidationError({"email": "This email address is already verified."})
+    email = email.strip().lower()
+    if email == user.email:
+        raise ValidationError({"email": "This is already the email address on your account."})
+    if User.objects.filter(tenant=user.tenant, email=email).exclude(pk=user.pk).exists():
+        raise ValidationError({"email": "We could not use this email address. If you already have an account with it, sign in or reset your password."})
+    user.email = email
+    user.save(update_fields=["email"])
+    audit.record("customer.email_corrected", actor=user, tenant=user.tenant, request=request)  # addresses are not logged
+    send_verification_code(user, respect_cooldown=False)  # replaces the code sent to the wrong address
+
+
 def verify_email_code(user: User, code: str, request=None) -> str:
     """Returns 'ok' | 'bad' | 'locked'. Failures are RETURNED, not raised: raising would roll back the request transaction
     (ATOMIC_REQUESTS) and silently discard the attempt counter, defeating brute-force protection."""

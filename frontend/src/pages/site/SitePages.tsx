@@ -20,8 +20,8 @@ interface Branch { id: number; name: string; address: string; phone: string }
 function ProductCard({ m, onAdd }: { m: Med; onAdd: () => void }) {
   return (
     <Tilt className="card flex h-full flex-col overflow-hidden" max={5}>
-      <div className="relative grid h-36 place-items-center overflow-hidden" style={{ background: "linear-gradient(135deg, color-mix(in srgb, var(--brand) 16%, var(--color-surface)), color-mix(in srgb, var(--brand-2) 16%, var(--color-surface)))" }}>
-        {m.image ? <img src={m.image} alt={m.name} loading="lazy" className="h-full w-full object-cover" /> : <Pill size={44} aria-hidden className="tilt-pop opacity-60" style={{ color: "var(--brand)" }} />}
+      <div className="relative grid h-48 shrink-0 place-items-center overflow-hidden border-b border-line" style={{ background: m.image ? "#fff" : "linear-gradient(135deg, color-mix(in srgb, var(--brand) 16%, var(--color-surface)), color-mix(in srgb, var(--brand-2) 16%, var(--color-surface)))" }}>
+        {m.image ? <img src={m.image} alt={m.name} loading="lazy" className="absolute inset-0 h-full w-full object-contain p-3 pt-9" /> : <Pill size={44} aria-hidden className="tilt-pop opacity-60" style={{ color: "var(--brand)" }} />}
         <span className="badge badge-neutral absolute left-3 top-3">{m.category}</span>
       </div>
       <div className="flex flex-1 flex-col p-4">
@@ -85,14 +85,31 @@ function Catalogue() {
 export function Checkout() {
   const { slug = "" } = useParams(); const nav = useNavigate(); const { user } = useAuth(); const cart = useCart(slug); const confirm = useConfirm();
   const branches = useQuery({ queryKey: ["branches-public", slug], queryFn: () => api<Branch[]>(`/public/pharmacies/${slug}/branches/`) });
-  const site = useSite(); const [f, setF] = useState({ branch: "", fulfilment: "pickup", address: "", notes: "", online: false });
+  const site = useSite(); const toast = useToast(); const [f, setF] = useState<{ branch: string; fulfilment: string; address: string; notes: string; online: boolean | null }>({ branch: "", fulfilment: "pickup", address: "", notes: "", online: null });
+  const online = !!site?.online_payments && (f.online ?? true); // paying now is the default where the pharmacy accepts it
+  const [leaving, setLeaving] = useState<number | null>(null);
   useSeo(`Your cart | ${site?.name}`, "Review your cart and place your order.", { noindex: true });
   const idem = useRef(crypto.randomUUID());
   const place = useMutation({
-    mutationFn: () => api<{ id: number }>("/shop/orders/", { method: "POST", headers: { "Idempotency-Key": idem.current }, tenant: slug, body: { branch: Number(f.branch), fulfilment: f.fulfilment, payment_method: f.online ? "monime" : f.fulfilment === "pickup" ? "cash_on_pickup" : "cash_on_delivery", delivery_address: f.address, notes: f.notes, items: cart.items.map((i) => ({ medicine: i.id, quantity: i.quantity })) } }),
-    onSuccess: (o) => { cart.clear(); idem.current = crypto.randomUUID(); nav(`/${slug}/account/orders/${o.id}`); },
+    mutationFn: () => api<{ id: number; status: string }>("/shop/orders/", { method: "POST", headers: { "Idempotency-Key": idem.current }, tenant: slug, body: { branch: Number(f.branch), fulfilment: f.fulfilment, payment_method: online ? "monime" : f.fulfilment === "pickup" ? "cash_on_pickup" : "cash_on_delivery", delivery_address: f.address, notes: f.notes, items: cart.items.map((i) => ({ medicine: i.id, quantity: i.quantity })) } }),
+    onSuccess: async (o) => {
+      const orderPage = `/${slug}/account/orders/${o.id}`;
+      const payNow = o.status === "awaiting_payment" && online; // a prescription order is paid after the pharmacist approves it
+      if (payNow) setLeaving(o.id);
+      cart.clear(); idem.current = crypto.randomUUID();
+      if (!payNow) { nav(orderPage); return; }
+      try {
+        const a = await api<{ redirect_url: string }>(`/shop/orders/${o.id}/pay/`, { method: "POST", tenant: slug });
+        if (!a.redirect_url.startsWith("https://")) throw new Error("The payment page could not be opened.");
+        window.location.assign(a.redirect_url);
+      } catch (e) {
+        toast(`Your order was placed, but payment did not start. ${errorMessage(e)}`, "error");
+        nav(orderPage);
+      }
+    },
   });
   const estimate = cart.items.reduce((t, i) => t + Number(i.price) * i.quantity, 0);
+  if (leaving !== null) return <div className="site-wrap py-16 text-center"><Spinner /><p role="status" className="mt-4 text-lg font-bold">Taking you to the secure payment page…</p><p className="mt-2 text-sm text-muted">Your order has been placed. <Link className="btn-link" to={`/${slug}/account/orders/${leaving}`}>View the order instead</Link></p></div>;
   if (cart.items.length === 0) return <div className="site-wrap py-12"><EmptyState icon={ShoppingCart} action={<Link className="btn btn-primary" to={`/${slug}/products`}>Browse products</Link>}><p className="text-lg font-bold">Your cart is empty</p></EmptyState></div>;
   const canOrder = user?.role === "customer" && user.tenant_slug === slug && user.email_verified;
   const option = (on: boolean, label: string, hint: string, pick: () => void, name: string) => (
@@ -132,10 +149,10 @@ export function Checkout() {
                 {option(f.fulfilment === "delivery", "Delivery", "Brought to your address", () => setF({ ...f, fulfilment: "delivery" }), "fulfilment")}</fieldset>
               {f.fulfilment === "delivery" && <label className="field-label">Delivery address<input required className="mt-1.5 w-full" placeholder="Enter your delivery address" value={f.address} onChange={(e) => setF({ ...f, address: e.target.value })} /></label>}
               <fieldset className="grid gap-2"><legend className="field-label mb-1.5">Payment</legend>
-                {site?.online_payments && option(f.online, "Pay now with mobile money", "Secure checkout by Monime", () => setF({ ...f, online: true }), "payment")}
-                {option(!f.online, `Pay on ${f.fulfilment === "pickup" ? "pickup" : "delivery"}`, "Pay the pharmacy directly", () => setF({ ...f, online: false }), "payment")}</fieldset>
+                {site?.online_payments && option(online, "Pay now with mobile money", "Secure checkout by Monime", () => setF({ ...f, online: true }), "payment")}
+                {option(!online, `Pay on ${f.fulfilment === "pickup" ? "pickup" : "delivery"}`, "Pay the pharmacy directly", () => setF({ ...f, online: false }), "payment")}</fieldset>
               <label className="field-label">Order note (optional)<textarea rows={2} maxLength={300} className="mt-1.5 w-full" placeholder={placeholderFor("Order note")} value={f.notes} onChange={(e) => setF({ ...f, notes: e.target.value })} /></label>
-              <button disabled={place.isPending} className="btn btn-primary !min-h-12 w-full">{place.isPending ? <Spinner /> : <Check size={17} aria-hidden />}{place.isPending ? "Placing order…" : "Place order"}</button>
+              <button disabled={place.isPending} className="btn btn-primary !min-h-12 w-full">{place.isPending ? <Spinner /> : <Check size={17} aria-hidden />}{place.isPending ? "Placing order…" : online ? "Place order and pay" : "Place order"}</button>
             </form>)}
         </aside>
       </div>

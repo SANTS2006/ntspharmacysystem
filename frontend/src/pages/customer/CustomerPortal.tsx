@@ -119,7 +119,7 @@ const STAGE: Record<string, number> = { pending: 0, awaiting_prescription: 0, pr
 
 export function CustomerOrderDetail() {
   const slug = useSlug(); const { id = "" } = useParams(); const qc = useQueryClient(); const toast = useToast(); const confirm = useConfirm();
-  const [sp] = useSearchParams(); const returned = sp.get("payment") === "return";
+  const [sp] = useSearchParams(); const returned = sp.get("payment") === "return"; const cancelled = sp.get("payment") === "cancelled";
   const [uploading, setUploading] = useState(false);
   const o = useQuery({ queryKey: ["my-order", id], queryFn: () => api<OrderRow>(`/shop/orders/${id}/`, { tenant: slug }), refetchInterval: 20_000, retry: false });
   const refresh = () => qc.invalidateQueries({ queryKey: ["my-order", id] });
@@ -132,6 +132,7 @@ export function CustomerOrderDetail() {
     const timer = window.setInterval(() => { if (++n > 20) window.clearInterval(timer); else verify.mutate(); }, 6000);
     return () => window.clearInterval(timer);
   }, [returned, waiting]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (cancelled && waiting) verify.mutate(); }, [cancelled, waiting]); // eslint-disable-line react-hooks/exhaustive-deps
   const pay = useMutation({ mutationFn: () => api<{ redirect_url: string }>(`/shop/orders/${id}/pay/`, { method: "POST", tenant: slug }), onSuccess: (a) => { if (a.redirect_url.startsWith("https://")) window.location.href = a.redirect_url; }, onError: (e) => toast(errorMessage(e), "error") });
   const act = useMutation({ mutationFn: ({ path, reason }: { path: string; reason: string }) => api(`/shop/orders/${id}/${path}/`, { method: "POST", body: { reason }, tenant: slug }), onSuccess: () => { qc.invalidateQueries({ queryKey: ["my-orders"] }); refresh(); toast("Order updated."); }, onError: (e) => toast(errorMessage(e), "error") });
   const back = <Link to={`/${slug}/account/orders`} className="btn btn-outline btn-sm"><ArrowLeft size={15} aria-hidden />My orders</Link>;
@@ -147,7 +148,7 @@ export function CustomerOrderDetail() {
       {back}
       <PageHeader title={`Order ${d.reference_number}`} subtitle={`Placed ${dateTime(d.created_at)} · ${d.branch_name}`} actions={<StatusBadge status={d.status} />} />
       {waiting && returned && <p className="alert alert-info"><RefreshCw size={17} aria-hidden className="animate-spin" />We are confirming your payment with the payment provider. This page updates automatically.</p>}
-      {sp.get("payment") === "cancelled" && waiting && <p className="alert alert-warning">The payment was not completed. You can try again whenever you are ready.</p>}
+      {cancelled && waiting && <p className="alert alert-warning">The payment was not completed. You can try again whenever you are ready.</p>}
       {!stopped && (
         <ol className="card flex gap-2 overflow-x-auto p-4" aria-label="Order progress">
           {steps.map((s) => { const at = FLOW.indexOf(s); const done = stage >= at && !(at === 0 && stage === 0); const current = stage === at; return (

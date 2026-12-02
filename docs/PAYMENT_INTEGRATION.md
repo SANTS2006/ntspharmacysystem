@@ -31,3 +31,8 @@ Supplier payments, salaries, expenses and refunds are **records of payments made
 ## Real-time updates
 `/ws/notifications/` (first message carries the access token). Events carry only identifiers; the browser refetches through the REST API. Stored
 notifications (`/api/v1/notifications/`) are private to their recipient and are pushed to that user's channel as they are created.
+
+## Returning from the payment page
+
+- Checkout with "Pay now" creates the order and sends the customer straight to the Monime payment page. Orders needing a prescription are paid from the order page after approval.
+- Monime may send the customer back to the success or cancel address with a **POST**. The page server answers any such POST with a `303` to the same address, so it no longer fails Django's CSRF check. The return never marks anything as paid: the order page asks our server, which asks Monime.
