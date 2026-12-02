@@ -378,3 +378,40 @@ def test_terminated_and_unstructured_staff_are_excluded(hr):
     assert hr["hrm"].post("/api/v1/payroll/runs/", {"period": PERIOD(), "branch": hr["main"].pk}, format="json").status_code == 201
     assert hr["hrm"].post("/api/v1/payroll/runs/", {"period": PERIOD()}, format="json").status_code == 409  # a branch run already covers this period
     assert hr["mgr"].post("/api/v1/payroll/runs/", {"period": PERIOD()}, format="json").status_code == 403
+
+
+# ---------------- named salary structures and self-service salary ----------------
+def test_named_structures_are_assigned_and_visible_to_their_owner(hr):
+    ids = components(hr["hrm"])
+    body = {"name": "Cashier grade", "basic_salary": "1000", "items": [{"component": next(iter(ids.values())), "value": "50"}]}
+    made = hr["mgr"].post("/api/v1/payroll/templates/", body, format="json")  # a branch manager may create one
+    assert made.status_code == 201, made.data
+    assert made.data["branch"] and made.data["can_edit"] and made.data["assigned"] == 0  # it belongs to their branch
+    pk = made.data["id"]
+    assert hr["mgr"].post("/api/v1/payroll/templates/", body, format="json").status_code == 400  # name taken
+    wide = hr["admin"].post("/api/v1/payroll/templates/", {"name": "Head office", "basic_salary": "2000"}, format="json").data
+    assert wide["branch"] is None
+    assert hr["mgr"].patch(f"/api/v1/payroll/templates/{wide['id']}/", {"basic_salary": "1"}, format="json").status_code == 403
+    assert hr["admin_b"].get("/api/v1/payroll/templates/").data == []
+    for client in (hr["c1"], hr["c3"]):
+        assert client.get("/api/v1/payroll/templates/").status_code == 403
+
+    url = f"/api/v1/payroll/templates/{pk}/assign/"
+    staff = {u["id"] for u in hr["mgr"].get(f"/api/v1/payroll/templates/{pk}/staff/").data}
+    me = hr["mgr"].get("/api/v1/auth/me/").data["id"]
+    assert hr["uid"]["c1"] in staff and hr["uid"]["c3"] not in staff and me not in staff  # own branch, never themselves
+    day = str(TODAY() - timedelta(days=5))
+    for other in (hr["uid"]["c3"], me):
+        assert hr["mgr"].post(url, {"users": [hr["uid"]["c1"], other], "effective_from": day}, format="json").status_code == 400
+    assert hr["c1"].get("/api/v1/hr/me/salary/").data["current"] is None  # a refused request assigned nobody
+    r = hr["mgr"].post(url, {"users": [hr["uid"]["c1"]], "effective_from": day}, format="json")
+    assert r.status_code == 201 and r.data == {"assigned": 1}, r.data
+    assert hr["mgr"].post(url, {"users": [hr["uid"]["c1"]], "effective_from": day}, format="json").status_code == 400
+
+    # editing the structure later never rewrites what was already assigned
+    assert hr["mgr"].patch(f"/api/v1/payroll/templates/{pk}/", {"basic_salary": "9999"}, format="json").status_code == 200
+    mine = hr["c1"].get("/api/v1/hr/me/salary/").data
+    assert mine["current"]["structure_name"] == "Cashier grade" and mine["current"]["basic_salary"] == Dec("1000.00")
+    assert len(mine["current"]["items"]) == 1 and mine["payments"] == [] and mine["total_paid"] == Dec("0.00")
+    assert [t["assigned"] for t in hr["mgr"].get("/api/v1/payroll/templates/").data if t["id"] == pk] == [1]
+    assert hr["c3"].get("/api/v1/hr/me/salary/").data["current"] is None

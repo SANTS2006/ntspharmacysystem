@@ -26,9 +26,32 @@ class SalaryComponent(TenantOwnedModel):
         constraints = [models.UniqueConstraint(fields=["tenant", "name"], name="uniq_salary_component")]
 
 
+class SalaryTemplate(TenantOwnedModel):
+    """A named salary structure that staff are assigned to. Assigning copies its figures into a dated
+    SalaryStructure for each person, so editing it never changes what anyone has already been paid."""
+    name = models.CharField(max_length=80)
+    description = models.CharField(max_length=200, blank=True)
+    branch = models.ForeignKey("tenants.Branch", null=True, blank=True, on_delete=models.PROTECT, related_name="+")  # null = whole pharmacy
+    basic_salary = models.DecimalField(max_digits=14, decimal_places=2)
+    is_active = models.BooleanField(default=True)
+    created_by = models.ForeignKey("accounts.User", null=True, on_delete=models.SET_NULL, related_name="+")
+
+    class Meta(TenantOwnedModel.Meta):
+        constraints = [models.UniqueConstraint(fields=["tenant", "name"], name="uniq_salary_template_name"),
+                       models.CheckConstraint(condition=models.Q(basic_salary__gte=0), name="template_basic_nonnegative")]
+        ordering = ["name"]
+
+
+class SalaryTemplateItem(TenantOwnedModel):
+    template = models.ForeignKey(SalaryTemplate, on_delete=models.CASCADE, related_name="items")
+    component = models.ForeignKey(SalaryComponent, on_delete=models.PROTECT, related_name="+")
+    value = models.DecimalField(max_digits=14, decimal_places=2)
+
+
 class SalaryStructure(TenantOwnedModel):
     """Versioned and immutable: a raise creates a new row; history is never rewritten. Highly confidential."""
     user = models.ForeignKey("accounts.User", on_delete=models.CASCADE, related_name="salary_structures")
+    template = models.ForeignKey(SalaryTemplate, null=True, blank=True, on_delete=models.PROTECT, related_name="assignments")
     basic_salary = models.DecimalField(max_digits=14, decimal_places=2)
     effective_from = models.DateField()
     note = models.CharField(max_length=200, blank=True)

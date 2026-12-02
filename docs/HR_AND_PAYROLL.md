@@ -31,3 +31,11 @@ Payment: Dr Salaries payable / Cr cash, bank or mobile money. Advance payout: Dr
 
 ## Not implemented
 Tasks, performance dashboards and staff-performance reports, profile-picture upload and profile-change *requests* (staff edit allowed fields directly), overtime-from-attendance calculation (overtime is entered as an adjustment), leave carry-over and public holidays, termination/final-pay settlement, payroll for part-month terminations beyond the proration above, bank payment files, statutory filings, PDF payroll register export (Phase 12), notification emails for leave decisions, UI for documents/disciplinary records and shift scheduling (API only), multi-component editing in the UI (API supports it). Verified on SQLite only.
+
+## Salary structures and "My salary"
+
+- A **salary structure** is a named basic salary with allowances and deductions. Roles with `payroll.structure` (pharmacy admin, branch manager, HR manager) create structures and assign staff to them under Payroll.
+- A branch manager's structures belong to their branch. They can also assign pharmacy-wide structures, but only to their own branch's staff.
+- Assigning copies the figures into a dated salary record for each person. Editing a structure does not change anyone already assigned; assign them again from a later date.
+- Nobody can assign themselves unless they also have `payroll.approve`.
+- Every staff member has **My salary**: current structure and breakdown, upcoming change, history, every recorded payment, payslips and advances. It only ever shows their own.

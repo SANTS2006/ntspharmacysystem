@@ -6,6 +6,7 @@ import { DataTable, FormModal, Loading, PageHeader, StatCard, StatusBadge, Tabs,
 import { ServerTable, type ApiPage } from "../../components/ui/ServerTable";
 import { api, openProtectedFile } from "../../lib/api";
 import { useAuth } from "../../lib/auth";
+import { StructureEditor, StructuresTab, itemText, type SalaryItem, type Template } from "./SalaryPages";
 import { day, money, words } from "../../lib/format";
 
 interface Profile { user: number; full_name: string; staff_id: string; role: string | null; employment_status: string; job_title: string; employment_date: string }
@@ -14,7 +15,7 @@ interface Leave { id: number; name: string; leave_type: string; start_date: stri
 interface Balance { leave_type: number; name: string; allowance: number; used: number; pending: number; remaining: number | null }
 interface Run { id: number; period: string; status: string; staff: number; gross: string; net: string; tax: string; paid: string; created_by: number; lines?: Line[] }
 interface Line { id: number; user: number; name: string; gross: string; tax: string; net: string; paid_amount: string; warnings: string[] }
-interface Structure { id: number; user: number; basic_salary: string; effective_from: string; items: { component: string; value: string }[] }
+interface Structure { id: number; user: number; name: string; structure_name: string; basic_salary: string; effective_from: string; items: SalaryItem[] }
 const thisMonth = () => new Date().toISOString().slice(0, 7);
 const time = (v: string | null) => (v ? new Date(v).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" }) : "—");
 
@@ -62,15 +63,15 @@ export function HrPage() {
 
 export function PayrollPage() {
   const prompt = usePrompt(); const confirm = useConfirm(); const { user, can } = useAuth(); const { done, fail, post } = useActions();
-  const manage = can("payroll.manage"), approve = can("payroll.approve");
-  const [tab, setTab] = useState<"runs" | "structures" | "setup">("runs");
+  const manage = can("payroll.manage"), approve = can("payroll.approve"), grade = can("payroll.structure");
+  const [tab, setTab] = useState<"structures" | "salaries" | "runs" | "setup">("structures");
+  const [editing, setEditing] = useState<Template | "new" | null>(null);
   const [open, setOpen] = useState<number | null>(null);
   const [dialog, setDialog] = useState<"run" | "adjust" | "salary" | "advance" | "rates" | null>(null);
   const detail = useQuery({ queryKey: ["pr-run", open], queryFn: () => api<Run>(`/payroll/runs/${open}/`), enabled: open !== null });
-  const structures = useQuery({ queryKey: ["pr-struct"], queryFn: () => api<Structure[]>("/payroll/structures/"), enabled: tab === "structures" });
+  const structures = useQuery({ queryKey: ["pr-struct"], queryFn: () => api<Structure[]>("/payroll/structures/"), enabled: tab === "salaries" });
   const cfg = useQuery({ queryKey: ["pr-config"], queryFn: () => api<{ pension_employee_pct: string; pension_employer_pct: string; tax_brackets: { up_to: string | null; rate: string }[] }>("/payroll/config/"), enabled: tab === "setup" });
-  const people = useStaffOptions(can("staff.view"));
-  const nameOf = (id: number) => people.find(([v]) => v === String(id))?.[1] ?? `Staff #${id}`;
+  const people = useStaffOptions((manage || approve) && can("staff.view"));
   const person: FieldDef = { name: "user", label: "Staff member", type: "select", wide: true, options: people };
   const pay = async (l: Line) => {
     const v = await prompt({ title: `Pay ${l.name}`, message: `Outstanding: ${money(Number(l.net) - Number(l.paid_amount))}. Record a payment you have made.`, confirmLabel: "Continue", fields: [{ name: "amount", label: "Amount paid", type: "number", min: 0.01, step: "0.01", defaultValue: (Number(l.net) - Number(l.paid_amount)).toFixed(2) }, { name: "method", label: "Payment method", type: "select", defaultValue: "bank_transfer", options: [["cash", "Cash"], ["bank_transfer", "Bank transfer"], ["mobile_money", "Mobile money"]] }, { name: "reference", label: "Payment reference" }] });
@@ -100,12 +101,14 @@ export function PayrollPage() {
   }
   return (
     <div className="space-y-5">
-      <PageHeader title="Payroll" subtitle="Salary structures, payroll runs and payslips. Confidential: access is logged."
-        actions={<>{tab === "runs" && manage && !user?.branch && <><button className="btn btn-outline" onClick={() => setDialog("adjust")}>Add adjustment</button><button className="btn btn-primary" onClick={() => setDialog("run")}><Plus size={16} aria-hidden />New payroll run</button></>}{tab === "structures" && manage && <button className="btn btn-primary" onClick={() => setDialog("salary")}><Plus size={16} aria-hidden />Set salary</button>}{tab === "setup" && <>{approve && <button className="btn btn-outline" onClick={() => setDialog("advance")}>Grant salary advance</button>}{manage && <button className="btn btn-primary" onClick={() => setDialog("rates")}>Edit rates</button>}</>}</>} />
-      <Tabs tabs={[["runs", "Payroll runs"], ["structures", "Salary structures"], ["setup", "Rates & advances"]]} value={tab} onChange={setTab} />
+      <PageHeader title="Payroll" subtitle="Salary structures, staff salaries and payroll runs. Confidential: access is logged."
+        actions={<>{tab === "runs" && manage && !user?.branch && <><button className="btn btn-outline" onClick={() => setDialog("adjust")}>Add adjustment</button><button className="btn btn-primary" onClick={() => setDialog("run")}><Plus size={16} aria-hidden />New payroll run</button></>}{tab === "structures" && grade && <button className="btn btn-primary" onClick={() => setEditing("new")}><Plus size={16} aria-hidden />New salary structure</button>}{tab === "salaries" && manage && <button className="btn btn-outline" onClick={() => setDialog("salary")}>Set an individual salary</button>}{tab === "setup" && <>{approve && <button className="btn btn-outline" onClick={() => setDialog("advance")}>Grant salary advance</button>}{manage && <button className="btn btn-primary" onClick={() => setDialog("rates")}>Edit rates</button>}</>}</>} />
+      <Tabs tabs={[["structures", "Salary structures"], ["salaries", "Staff salaries"], ["runs", "Payroll runs"], ["setup", "Rates & advances"]]} value={tab} onChange={setTab} />
+      {tab === "structures" && <StructuresTab onEdit={setEditing} />}
+      {editing && <StructureEditor template={editing === "new" ? null : editing} onClose={() => setEditing(null)} onSaved={done} />}
       {tab === "runs" && <ServerTable<Run> queryKey={["pr-runs"]} path="/payroll/runs/" rowKey={(r) => r.id} columns={runColumns} empty="No payroll runs." />}
-      {tab === "structures" && <DataTable<Structure> rows={structures.data} loading={structures.isLoading} rowKey={(s) => s.id} search={(s) => nameOf(s.user)} empty="No salaries set up yet."
-        columns={[{ key: "user", header: "Staff member", render: (s) => <b>{nameOf(s.user)}</b> }, { key: "basic", header: "Basic salary", align: "right", render: (s) => money(s.basic_salary), sort: (s) => Number(s.basic_salary) }, { key: "from", header: "Effective from", render: (s) => day(s.effective_from) }, { key: "items", header: "Components", render: (s) => s.items.map((i) => `${i.component} ${i.value}`).join(", ") || "—" }]} />}
+      {tab === "salaries" && <DataTable<Structure> rows={structures.data} loading={structures.isLoading} rowKey={(s) => s.id} search={(s) => s.name} empty="No salaries set up yet."
+        columns={[{ key: "user", header: "Staff member", render: (s) => <b>{s.name}</b> }, { key: "structure", header: "Structure", render: (s) => s.structure_name || "Individual salary" }, { key: "basic", header: "Basic salary", align: "right", render: (s) => money(s.basic_salary), sort: (s) => Number(s.basic_salary) }, { key: "from", header: "Effective from", render: (s) => day(s.effective_from) }, { key: "items", header: "Allowances and deductions", render: (s) => s.items.map(itemText).join(", ") || "None" }]} />}
       {tab === "setup" && <section className="card p-6 text-sm">{cfg.isLoading ? <Loading rows={2} /> : <><div className="grid gap-4 sm:grid-cols-3"><StatCard label="Employee pension" value={`${cfg.data?.pension_employee_pct ?? 0}%`} /><StatCard label="Employer pension" value={`${cfg.data?.pension_employer_pct ?? 0}%`} /><StatCard label="Tax brackets" value={cfg.data?.tax_brackets.length ?? 0} /></div><p className="mt-4">{cfg.data?.tax_brackets.map((b) => `${b.up_to ? `up to ${b.up_to}` : "above"} → ${b.rate}%`).join(" · ") || "No tax brackets set."}</p><p className="mt-2 text-muted">Enter the rates that apply in your jurisdiction; nothing statutory is built in.</p></>}</section>}
       {dialog === "run" && <FormModal title="New payroll run" submitLabel="Create run" fields={[{ name: "period", label: "Month", type: "month", defaultValue: thisMonth() }]} onClose={() => setDialog(null)} onSubmit={async (v) => { await api("/payroll/runs/", { method: "POST", body: v }); done("Payroll run created."); }} />}
       {dialog === "adjust" && <FormModal title="Add a payroll adjustment" submitLabel="Add adjustment" onClose={() => setDialog(null)} fields={[person, { name: "period", label: "Month", type: "month", defaultValue: thisMonth() }, { name: "kind", label: "Adjustment type", type: "select", defaultValue: "bonus", options: [["bonus", "Bonus"], ["commission", "Commission"], ["overtime", "Overtime"], ["deduction", "Deduction"]] }, { name: "amount", label: "Amount", type: "number", min: 0.01, step: "0.01" }, { name: "note", label: "Note" }]} onSubmit={async (v) => { await api("/payroll/adjustments/", { method: "POST", body: { ...v, user: Number(v.user) } }); done("Adjustment added."); }} />}
@@ -123,17 +126,15 @@ export function MyWorkPage() {
   const me = useQuery({ queryKey: ["my-hr"], queryFn: () => api<{ staff_id?: string; job_title?: string; employment_date?: string; note?: string }>("/hr/me/") });
   const att = useQuery({ queryKey: ["my-att"], queryFn: () => api<ApiPage<Att>>("/hr/me/attendance/") });
   const leave = useQuery({ queryKey: ["my-leave"], queryFn: () => api<{ balances: Balance[]; requests: Leave[] }>("/hr/me/leave/") });
-  const slips = useQuery({ queryKey: ["my-slips"], queryFn: () => api<{ id: number; period: string; net: string; status: string }[]>("/hr/me/payslips/") });
   const shifts = useQuery({ queryKey: ["my-shifts"], queryFn: () => api<ApiPage<{ id: number; date: string; start_time: string; end_time: string }>>("/hr/me/shifts/") });
   return (
     <div className="space-y-6">
-      <PageHeader title="My work" subtitle={me.data?.staff_id ? `Staff ID ${me.data.staff_id} · ${me.data.job_title ?? ""} · since ${day(me.data.employment_date)}` : me.data?.note ?? "Your shifts, attendance, leave and payslips."}
+      <PageHeader title="My work" subtitle={me.data?.staff_id ? `Staff ID ${me.data.staff_id} · ${me.data.job_title ?? ""} · since ${day(me.data.employment_date)}` : me.data?.note ?? "Your shifts, attendance and leave."}
         actions={<><button className="btn btn-primary" onClick={() => post("/hr/attendance/clock-in/", {}, "Clocked in.")}><LogIn size={16} aria-hidden />Clock in</button><button className="btn btn-outline" onClick={() => post("/hr/attendance/clock-out/", {}, "Clocked out.")}><LogOut size={16} aria-hidden />Clock out</button><button className="btn btn-outline" onClick={() => setAsking(true)}><CalendarPlus size={16} aria-hidden />Request leave</button></>} />
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">{leave.data?.balances.map((b) => <StatCard key={b.leave_type} label={`${b.name} leave`} value={b.remaining ?? b.used} hint={b.remaining !== null ? `days left · ${b.used} used${b.pending ? ` · ${b.pending} pending` : ""}` : "days used"} />)}</div>
       <div className="grid items-start gap-5 xl:grid-cols-2">
         <section className="space-y-2"><h2 className="section-title">My leave requests</h2><DataTable rows={leave.data?.requests} loading={leave.isLoading} rowKey={(l) => l.id} pageSize={6} empty="No leave requests." columns={[{ key: "type", header: "Type", render: (l) => <b>{l.leave_type}</b> }, { key: "dates", header: "Dates", render: (l) => `${day(l.start_date)} – ${day(l.end_date)}` }, { key: "status", header: "Status", render: (l) => <StatusBadge status={l.status} /> }, { key: "actions", header: "", align: "right", render: (l) => ["pending", "approved"].includes(l.status) && <button className="btn-link btn-link-danger" onClick={async () => { if (await confirm({ title: "Cancel this leave request?", confirmLabel: "Cancel request", danger: true })) post(`/hr/me/leave/${l.id}/cancel/`, {}, "Leave cancelled."); }}>Cancel</button> }]} /></section>
         <section className="space-y-2"><h2 className="section-title">Upcoming shifts</h2><DataTable rows={shifts.data?.results} loading={shifts.isLoading} rowKey={(s) => s.id} pageSize={6} empty="No shifts scheduled." columns={[{ key: "date", header: "Date", render: (s) => <b>{day(s.date)}</b> }, { key: "time", header: "Time", render: (s) => `${s.start_time.slice(0, 5)} – ${s.end_time.slice(0, 5)}` }]} /></section>
-        <section className="space-y-2"><h2 className="section-title">Salary slips</h2><DataTable rows={slips.data} loading={slips.isLoading} rowKey={(s) => s.id} pageSize={6} empty="No salary slips yet." columns={[{ key: "period", header: "Month", render: (s) => <b>{s.period}</b> }, { key: "status", header: "Status", render: (s) => <StatusBadge status={s.status} /> }, { key: "actions", header: "", align: "right", render: (s) => <button className="btn-link" onClick={() => openProtectedFile(`/hr/me/payslips/${s.id}/pdf/`).then(() => done("Salary slip opened.")).catch(fail)}><Download size={13} aria-hidden />Download</button> }]} /></section>
         <section className="space-y-2"><h2 className="section-title">Recent attendance</h2><DataTable rows={att.data?.results} loading={att.isLoading} rowKey={(a) => a.id} pageSize={6} empty="No attendance yet." columns={[{ key: "date", header: "Date", render: (a) => day(a.date) }, { key: "status", header: "Status", render: (a) => <StatusBadge status={a.status} /> }, { key: "in", header: "In", render: (a) => time(a.clock_in) }, { key: "out", header: "Out", render: (a) => time(a.clock_out) }]} /></section>
       </div>
       {asking && <FormModal title="Request leave" submitLabel="Send request" onClose={() => setAsking(false)} fields={[{ name: "leave_type", label: "Leave type", type: "select", wide: true, options: (leave.data?.balances ?? []).map((b) => [String(b.leave_type), b.name]) }, { name: "start_date", label: "Start date", type: "date" }, { name: "end_date", label: "End date", type: "date" }, { name: "reason", label: "Reason", type: "textarea", required: false }]}

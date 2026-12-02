@@ -44,6 +44,7 @@ const StaffOrders = lazy(ord), OrderDetailPage = named(ord, "OrderDetailPage");
 const PaymentsPage = lazy(() => import("./pages/tenant/PaymentsPage"));
 const AccountingPage = lazy(() => import("./pages/tenant/AccountingPage"));
 const hr = () => import("./pages/tenant/HrPages");
+const MySalaryPage = named(() => import("./pages/tenant/SalaryPages"), "MySalaryPage");
 const HrPage = named(hr, "HrPage"), PayrollPage = named(hr, "PayrollPage"), MyWorkPage = named(hr, "MyWorkPage");
 const ReportsPage = named(() => import("./pages/tenant/ReportsPage"), "ReportsPage");
 const ep = () => import("./pages/tenant/EngagePages");
@@ -122,6 +123,7 @@ export default function App() {
           <Route path="hr" element={<HrPage />} />
           <Route path="payroll" element={<PayrollPage />} />
           <Route path="my-work" element={<MyWorkPage />} />
+          <Route path="my-salary" element={<MySalaryPage />} />
           <Route path="reports" element={<ReportsPage />} />
           <Route path="engagement" element={<EngagementPage />} />
           <Route path="deliveries" element={<DeliveriesPage />} />

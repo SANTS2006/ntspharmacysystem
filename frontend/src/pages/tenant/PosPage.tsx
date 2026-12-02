@@ -135,7 +135,7 @@ export default function PosPage() {
   const sh = shift.data;
   return (
     <div className="space-y-5">
-      <PageHeader title="Point of sale" subtitle="Search or scan medicines, take payment and print the receipt."
+      <PageHeader title={can("pos.sell") ? "Point of sale" : "Sales"} subtitle={can("pos.sell") ? "Search or scan medicines, take payment and print the receipt." : "Sales and receipts for your pharmacy."}
         actions={sh && <>
           <button className="btn btn-outline btn-sm" onClick={() => cashMove("deposit")}><ArrowDownToLine size={15} aria-hidden />Cash deposit</button>
           <button className="btn btn-outline btn-sm" onClick={() => cashMove("withdrawal")}><ArrowUpFromLine size={15} aria-hidden />Cash withdrawal</button>

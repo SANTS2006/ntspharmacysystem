@@ -24,7 +24,7 @@ export default function PaymentsPage() {
   const of = (k: string) => report.data?.by_status[k] ?? { count: 0, amount: "0" };
   return (
     <div className="space-y-5">
-      <PageHeader title="Online payments" subtitle="Mobile money payments and reconciliation."
+      <PageHeader title="Online payments" subtitle={can("accounting.view") ? "Mobile money payments and reconciliation." : "Mobile money payments."}
         actions={can("accounting.manage") && <button className="btn btn-primary" disabled={reconcile.isPending || !status.data?.enabled} onClick={() => reconcile.mutate()}>{reconcile.isPending ? <Spinner /> : <RefreshCw size={16} aria-hidden />}Check pending payments</button>} />
       {status.data && <p className={`alert ${status.data.enabled ? "alert-success" : "alert-warning"}`}><Smartphone size={18} aria-hidden />{status.data.enabled ? "Mobile money is active: customers can pay online and cashiers can request payments at the till." : "Mobile money is not available yet. Please contact the platform administrator."}</p>}
       {report.data && (

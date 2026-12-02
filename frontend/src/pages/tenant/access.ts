@@ -6,6 +6,7 @@ const any = (...perms: string[]) => (u: User) => perms.some((p) => u.permissions
 export const MODULE_ACCESS = {
   dashboard: () => true,
   "my-work": () => true,
+  "my-salary": () => true,
   pos: any("pos.sell", "sales.view_branch"),
   orders: any("order.manage"),
   payments: any("accounting.view", "order.manage"),

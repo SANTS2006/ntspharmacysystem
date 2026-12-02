@@ -17,7 +17,7 @@ from apps.core.tenant_context import get_current_tenant
 from apps.hr.models import LeaveRequest, StaffProfile
 from apps.notifications.services import render_branded_html, send_email
 
-from .models import (PayrollAdjustment, PayrollLine, PayrollRun, SalaryAdvance, SalaryComponent, SalaryPayment, SalaryStructure, SalaryStructureItem, ZERO)
+from .models import (PayrollAdjustment, PayrollLine, PayrollRun, SalaryAdvance, SalaryComponent, SalaryPayment, SalaryStructure, SalaryStructureItem, SalaryTemplate, SalaryTemplateItem, ZERO)
 
 R = PayrollRun.Status
 
@@ -78,21 +78,60 @@ def structure_on(user, on: date):
     return SalaryStructure.objects.filter(user=user, effective_from__lte=on).prefetch_related("items__component").order_by("-effective_from").first()
 
 
+def check_items(items):
+    seen = set()
+    for it in items:
+        comp = it["component"]
+        if not comp.is_active:
+            raise ValidationError({"items": f"{comp.name} is inactive."})
+        if comp.pk in seen:
+            raise ValidationError({"items": f"{comp.name} is listed twice."})
+        seen.add(comp.pk)
+        if it["value"] < 0 or (comp.calc == SalaryComponent.Calc.PERCENT_BASIC and it["value"] > 100):
+            raise ValidationError({"items": f"Invalid value for {comp.name}."})
+
+
 @transaction.atomic
-def set_structure(*, target: User, basic, items, effective_from: date, actor, note="") -> SalaryStructure:
+def save_template(*, template: SalaryTemplate, items, actor) -> SalaryTemplate:
+    """Creates or updates a named structure. items=None keeps the current components."""
+    if SalaryTemplate.objects.filter(name__iexact=template.name).exclude(pk=template.pk).exists():
+        raise ValidationError({"name": "A salary structure with this name already exists."})
+    created = template.pk is None
+    template.save()
+    if items is not None:
+        check_items(items)
+        template.items.all().delete()
+        for it in items:
+            SalaryTemplateItem.objects.create(template=template, component=it["component"], value=it["value"])
+    audit.record("payroll.structure_created" if created else "payroll.structure_updated", actor=actor, target=template)
+    return template
+
+
+@transaction.atomic
+def assign_template(*, template: SalaryTemplate, targets, effective_from: date, actor, note=""):
+    """All or nothing: either everyone chosen gets the structure from that date or nobody does."""
+    if not template.is_active:
+        raise ValidationError({"detail": "This salary structure is inactive."})
+    items = [{"component": i.component, "value": i.value} for i in template.items.select_related("component")]
+    taken = list(SalaryStructure.objects.filter(user__in=targets, effective_from=effective_from).select_related("user"))
+    if taken:
+        names = ", ".join(sorted(s.user.full_name for s in taken))
+        raise ValidationError({"effective_from": f"{names} already has a salary starting on this date. Choose a later date."})
+    return [set_structure(target=t, basic=template.basic_salary, items=items, effective_from=effective_from, actor=actor, note=note, template=template) for t in targets]
+
+
+@transaction.atomic
+def set_structure(*, target: User, basic, items, effective_from: date, actor, note="", template=None) -> SalaryStructure:
     if basic < 0:
         raise ValidationError({"basic_salary": "Basic salary cannot be negative."})
     if target.role_id and target.role.code == "customer":
         raise ValidationError({"user": "Customers have no salary."})
     if SalaryStructure.objects.filter(user=target, effective_from=effective_from).exists():
         raise ValidationError({"effective_from": "A salary structure already exists for this date. Use a later effective date."})
-    st = SalaryStructure.objects.create(user=target, basic_salary=basic, effective_from=effective_from, note=note[:200], created_by=actor)
+    st = SalaryStructure.objects.create(user=target, template=template, basic_salary=basic, effective_from=effective_from, note=note[:200], created_by=actor)
+    check_items(items)
     for it in items:
         comp = it["component"]
-        if not comp.is_active:
-            raise ValidationError({"items": f"{comp.name} is inactive."})
-        if it["value"] < 0 or (comp.calc == SalaryComponent.Calc.PERCENT_BASIC and it["value"] > 100):
-            raise ValidationError({"items": f"Invalid value for {comp.name}."})
         SalaryStructureItem.objects.create(structure=st, component=comp, value=it["value"])
     audit.record("payroll.salary_structure_changed", actor=actor, target=st, user=target.pk, effective_from=str(effective_from))  # amounts deliberately not logged
     return st
@@ -316,7 +355,7 @@ def pay_line(line_id, *, amount: Decimal, method: str, reference: str, actor) ->
         send_email(to=line.user.email, subject=f"Salary slip {run.period}", text=body, tenant=t, template="payroll_notification",
                    html_body=render_branded_html(title="Salary paid", pharmacy=t, paragraphs=[body]))  # no amounts in email
         from apps.notifications import inapp
-        inapp.push([line.user], kind="payroll", level="success", title=f"Salary slip {run.period}", body="Your salary has been paid.", link="/my-work")
+        inapp.push([line.user], kind="payroll", level="success", title=f"Salary slip {run.period}", body="Your salary has been paid.", link="/my-salary")
     return pay
 
 

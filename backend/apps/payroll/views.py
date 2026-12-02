@@ -1,5 +1,6 @@
 from decimal import Decimal
 
+from django.db.models import Q
 from django.http import HttpResponse
 from django.shortcuts import get_object_or_404
 from rest_framework import serializers
@@ -17,7 +18,7 @@ from apps.hr.services import user_scope
 from apps.tenants.models import Branch
 
 from . import services
-from .models import PayrollAdjustment, PayrollLine, PayrollRun, SalaryAdvance, SalaryComponent, SalaryStructure
+from .models import PayrollAdjustment, PayrollLine, PayrollRun, SalaryAdvance, SalaryComponent, SalaryPayment, SalaryStructure, SalaryTemplate
 
 
 class Base(TenantContextMixin):
@@ -101,16 +102,23 @@ class StructureIn(serializers.Serializer):
     items = StructureItemIn(many=True, required=False, default=list)
 
 
+def items_out(owner, basic):
+    """Components with the money each one is worth on this basic salary."""
+    return [{"component_id": i.component_id, "component": i.component.name, "kind": i.component.kind, "calc": i.component.calc, "value": i.value,
+             "amount": (basic * i.value / 100).quantize(Decimal("0.01")) if i.component.calc == SalaryComponent.Calc.PERCENT_BASIC else i.value}
+            for i in owner.items.select_related("component")]
+
+
 def structure_out(st: SalaryStructure):
-    return {"id": st.pk, "user": st.user_id, "basic_salary": st.basic_salary, "effective_from": st.effective_from, "note": st.note,
-            "items": [{"component": i.component.name, "kind": i.component.kind, "calc": i.component.calc, "value": i.value} for i in st.items.select_related("component")]}
+    return {"id": st.pk, "user": st.user_id, "name": st.user.full_name, "basic_salary": st.basic_salary, "effective_from": st.effective_from, "note": st.note,
+            "template": st.template_id, "structure_name": st.template.name if st.template_id else "", "items": items_out(st, st.basic_salary)}
 
 
 class StructuresView(Base, APIView):
     required_permissions = {"GET": "payroll.view", "POST": "payroll.manage"}
 
     def get(self, request):
-        qs = SalaryStructure.objects.select_related("user").prefetch_related("items__component")
+        qs = SalaryStructure.objects.select_related("user", "template").prefetch_related("items__component")
         if request.user.is_branch_scoped:
             qs = qs.filter(user__branch_id=request.user.branch_id)
         if request.query_params.get("user"):
@@ -124,6 +132,125 @@ class StructuresView(Base, APIView):
         target = get_object_or_404(user_scope(request.user), pk=d["user"])
         st = services.set_structure(target=target, basic=d["basic_salary"], items=d["items"], effective_from=d["effective_from"], actor=request.user, note=d["note"])
         return Response(structure_out(st), status=201)
+
+
+# ---------------- named salary structures and who is assigned to them ----------------
+class TemplateIn(serializers.Serializer):
+    name = serializers.CharField(max_length=80)
+    description = serializers.CharField(max_length=200, required=False, allow_blank=True)
+    basic_salary = serializers.DecimalField(max_digits=14, decimal_places=2, min_value=0)
+    branch = TenantPKField(Branch, required=False, allow_null=True)
+    is_active = serializers.BooleanField(required=False)
+    items = StructureItemIn(many=True, required=False)
+
+
+class AssignIn(serializers.Serializer):
+    users = serializers.ListField(child=serializers.IntegerField(), allow_empty=False, max_length=200)
+    effective_from = serializers.DateField()
+    note = serializers.CharField(max_length=200, required=False, allow_blank=True, default="")
+
+
+def visible_templates(actor):
+    """A branch manager sees pharmacy-wide structures and their own branch's."""
+    qs = SalaryTemplate.objects.select_related("branch")
+    return qs.filter(Q(branch__isnull=True) | Q(branch_id=actor.branch_id)) if actor.is_branch_scoped else qs
+
+
+def salary_staff(actor):
+    """Who the actor may put on a structure. Nobody sets their own pay unless they can also approve payroll."""
+    qs = user_scope(actor).filter(is_active=True)
+    return qs if actor.has_tenant_perm("payroll.approve") else qs.exclude(pk=actor.pk)
+
+
+def current_assignments(actor):
+    """user id -> the salary version in force today."""
+    from django.utils import timezone
+    qs = SalaryStructure.objects.filter(effective_from__lte=timezone.localdate(), user__in=user_scope(actor)).select_related("template").order_by("user_id", "-effective_from")
+    out = {}
+    for st in qs:
+        out.setdefault(st.user_id, st)
+    return out
+
+
+def can_edit(actor, template):
+    return actor.has_tenant_perm("payroll.structure") and (not actor.is_branch_scoped or template.branch_id == actor.branch_id)
+
+
+def template_out(t: SalaryTemplate, actor, current):
+    return {"id": t.pk, "name": t.name, "description": t.description, "branch": t.branch_id, "branch_name": t.branch.name if t.branch_id else "",
+            "basic_salary": t.basic_salary, "is_active": t.is_active, "can_edit": can_edit(actor, t),
+            "assigned": sum(1 for s in current.values() if s.template_id == t.pk), "items": items_out(t, t.basic_salary)}
+
+
+class TemplatesView(Base, APIView):
+    required_permissions = {"GET": "payroll.view", "POST": "payroll.structure"}
+
+    def get(self, request):
+        current = current_assignments(request.user)
+        return Response([template_out(t, request.user, current) for t in visible_templates(request.user)])
+
+    def post(self, request):
+        s = TemplateIn(data=request.data)
+        s.is_valid(raise_exception=True)
+        d = dict(s.validated_data)
+        items = d.pop("items", [])
+        if request.user.is_branch_scoped:
+            d["branch"] = request.user.branch  # a branch manager's structures belong to their branch
+        t = services.save_template(template=SalaryTemplate(created_by=request.user, **d), items=items, actor=request.user)
+        return Response(template_out(t, request.user, {}), status=201)
+
+
+class TemplateDetailView(Base, APIView):
+    required_permission = "payroll.structure"
+
+    def patch(self, request, pk):
+        t = get_object_or_404(visible_templates(request.user), pk=pk)
+        if not can_edit(request.user, t):
+            raise PermissionDenied("Only a pharmacy-wide role can change this structure.")
+        s = TemplateIn(data=request.data, partial=True)
+        s.is_valid(raise_exception=True)
+        d = dict(s.validated_data)
+        items = d.pop("items", None)
+        if request.user.is_branch_scoped:
+            d.pop("branch", None)
+        for k, v in d.items():
+            setattr(t, k, v)
+        t = services.save_template(template=t, items=items, actor=request.user)
+        return Response(template_out(t, request.user, current_assignments(request.user)))
+
+
+class TemplateStaffView(Base, APIView):
+    """The people who can be assigned to a structure, and what each is on today."""
+    required_permission = "payroll.structure"
+
+    def get(self, request, pk):
+        t = get_object_or_404(visible_templates(request.user), pk=pk)
+        current = current_assignments(request.user)
+        staff = salary_staff(request.user).select_related("role", "branch").order_by("full_name")
+        if t.branch_id:
+            staff = staff.filter(branch_id=t.branch_id)
+        return Response([{"id": u.pk, "name": u.full_name, "role": u.role.name if u.role_id else "", "branch_name": u.branch.name if u.branch_id else "",
+                          "assigned_here": u.pk in current and current[u.pk].template_id == t.pk,
+                          "current": ((current[u.pk].template.name if current[u.pk].template_id else "Individual salary") if u.pk in current else "")} for u in staff])
+
+
+class TemplateAssignView(Base, APIView):
+    required_permission = "payroll.structure"
+
+    def post(self, request, pk):
+        t = get_object_or_404(visible_templates(request.user), pk=pk)
+        s = AssignIn(data=request.data)
+        s.is_valid(raise_exception=True)
+        d = s.validated_data
+        allowed = salary_staff(request.user)
+        if t.branch_id:
+            allowed = allowed.filter(branch_id=t.branch_id)
+        ids = set(d["users"])
+        targets = list(allowed.filter(pk__in=ids))
+        if len(targets) != len(ids):
+            raise serializers.ValidationError({"users": "Some of the chosen people cannot be assigned to this structure."})
+        made = services.assign_template(template=t, targets=targets, effective_from=d["effective_from"], actor=request.user, note=d["note"])
+        return Response({"assigned": len(made)}, status=201)
 
 
 # ---------------- adjustments and advances ----------------
@@ -253,12 +380,25 @@ class IsStaff(IsAuthenticatedAndSettled):
 
 
 class MySalaryView(TenantContextMixin, APIView):
+    """Everything about the signed-in person's own pay: structure, history, payments and advances."""
     permission_classes = [IsStaff]
 
     def get(self, request):
         from django.utils import timezone
         st = services.structure_on(request.user, timezone.localdate())
-        return Response({"current": structure_out(st) if st else None, "history": [{"effective_from": s.effective_from, "basic_salary": s.basic_salary} for s in SalaryStructure.objects.filter(user=request.user)]})
+        mine = SalaryStructure.objects.filter(user=request.user).select_related("template").prefetch_related("items__component")
+        payments = SalaryPayment.objects.filter(line__user=request.user).select_related("line__run").order_by("-created_at", "-pk")
+        upcoming = mine.filter(effective_from__gt=timezone.localdate()).order_by("effective_from").first()
+        return Response({
+            "current": structure_out(st) if st else None,
+            "upcoming": structure_out(upcoming) if upcoming else None,
+            "history": [structure_out(x) for x in mine],
+            "payments": [{"id": x.pk, "line": x.line_id, "period": x.line.run.period, "amount": x.amount, "method": x.method, "reference": x.reference,
+                          "date": x.created_at, "net": x.line.net} for x in payments],
+            "total_paid": sum((x.amount for x in payments), Decimal("0.00")),
+            "advances": [{"id": a.pk, "amount": a.amount, "balance": a.balance, "monthly_recovery": a.monthly_recovery, "status": a.status,
+                          "method": a.method, "reference": a.reference, "date": a.created_at} for a in SalaryAdvance.objects.filter(user=request.user).order_by("-created_at")],
+        })
 
 
 class MyPayslipsView(TenantContextMixin, APIView):
