@@ -223,3 +223,27 @@ def test_a_person_with_several_roles_only_has_the_access_of_the_active_one(env):
     assert admin.patch(f"/api/v1/staff/{pk}/", {"roles": []}, format="json").status_code == 400
     assert [s["id"] for s in admin.get("/api/v1/staff/?role__code=inventory_officer").data["results"]] == [pk]
 
+
+def test_changing_a_staff_email_tells_them_and_reinvites_the_invited(env):
+    from .test_foundation import STRONG, api, login
+    admin, main = env["admin_g"], env["main"].pk
+    r = admin.post("/api/v1/staff/", {"email": "typo@green.test", "full_name": "Ina", "role": "cashier", "branch": main}, format="json")
+    assert r.status_code == 201, r.data
+    url = f"/api/v1/staff/{r.data['id']}/"
+    token = lambda m: m.body.split("token=")[1].split()[0]  # noqa: E731
+    old_token = token(mail.outbox[-1])
+    accept = lambda t: api().post("/api/v1/auth/accept-invitation/", {"token": t, "new_password": STRONG}, format="json")  # noqa: E731
+
+    mail.outbox.clear()
+    assert admin.patch(url, {"full_name": "Ina B"}, format="json").status_code == 200 and mail.outbox == []  # same email, no mail
+    assert admin.patch(url, {"email": " Right@Green.Test "}, format="json").status_code == 200
+    assert [m.to for m in mail.outbox] == [["right@green.test"]]  # nothing to the mistyped address
+    new_token = token(mail.outbox[0])
+    assert accept(old_token).status_code == 400 and accept(new_token).status_code == 200
+
+    mail.outbox.clear()
+    assert admin.patch(url, {"email": "moved@green.test"}, format="json").status_code == 200
+    assert sorted(m.to[0] for m in mail.outbox) == ["moved@green.test", "right@green.test"]
+    assert all("token=" not in m.body for m in mail.outbox)  # already set up: no invitation, password kept
+    assert login("greenlife", "moved@green.test", STRONG).status_code == 200
+

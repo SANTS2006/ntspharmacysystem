@@ -106,7 +106,8 @@ export function StaffPage() {
           if ("branch" in v) body.branch = v.branch ? Number(v.branch) : null;
           if (editing === "new") body.use_invitation = v.use_invitation === "true";
           await api(editing === "new" ? "/staff/" : `/staff/${editing.id}/`, { method: editing === "new" ? "POST" : "PATCH", body });
-          done(editing === "new" ? "Staff member added. Their onboarding email is on its way." : "Staff member updated.");
+          done(editing === "new" ? "Staff member added. Their onboarding email is on its way." : String(body.email ?? "").trim().toLowerCase() === editing.email ? "Staff member updated."
+            : editing.must_change_password && editing.is_active ? "Staff member updated. A new invitation link is on its way to the new address." : "Staff member updated. They have been emailed about the new address.");
         }} />}
     </div>
   );

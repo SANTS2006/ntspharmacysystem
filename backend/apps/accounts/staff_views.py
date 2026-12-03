@@ -169,7 +169,7 @@ class StaffDetailView(TenantContextMixin, StaffScopedMixin, RetrieveUpdateAPIVie
     @transaction.atomic
     def perform_update(self, serializer):
         old = self.get_object()
-        old_role, old_active = old.role.code, old.is_active
+        old_role, old_active, old_email = old.role.code, old.is_active, old.email
         old_held = sorted(r.code for r in old.held_roles())
         serializer.validated_data.pop("use_invitation", None)
         held = serializer.validated_data.pop("held_roles", None)
@@ -190,6 +190,35 @@ class StaffDetailView(TenantContextMixin, StaffScopedMixin, RetrieveUpdateAPIVie
                          target=user, branch_id=user.branch_id, request=self.request)
         audit.record("staff.updated", actor=self.request.user, target=user, branch_id=user.branch_id, request=self.request,
                      fields=sorted(serializer.validated_data))
+        if user.email != old_email:
+            self._email_changed(user, old_email)
+
+    def _email_changed(self, user, old_email):
+        """Tell the person at the new address. Someone still "invited" gets a fresh invitation link there, and whatever
+        was sent to the old address stops working. (Django's password reset links already die with the old address.)"""
+        tenant = self.request.tenant
+        urls = site_url(tenant.slug, "/login")
+        user.invitations.filter(used_at__isnull=True).delete()
+        invited = user.is_active and user.must_change_password
+        if invited:
+            user.set_unusable_password()  # also cancels a temporary password sent to the old address
+            user.temp_password_expires_at = None
+            user.credential_version += 1
+            user.save(update_fields=["password", "temp_password_expires_at", "credential_version"])
+            link = f"{settings.FRONTEND_URL.rstrip('/')}/accept-invitation?token={services.create_invitation(user)}"
+            subject, title, button = f"Your {tenant.name} staff invitation", "Your staff invitation", ("Set your password", link)
+            lines = [f"You have been invited to join {tenant.name}.", f"Email: {user.email}", f"Set your password with this one-time link: {link}"]
+            audit.record("auth.credentials_issued", actor=self.request.user, target=user, branch_id=user.branch_id, request=self.request, method="invitation")
+        else:
+            subject, title, button = f"Your {tenant.name} sign-in email was changed", "Your sign-in email was changed", ("Open login", urls)
+            lines = [f"An administrator changed the email address on your {tenant.name} account.", f"Sign in with {user.email} from now on. Your password has not changed."]
+        send_email(to=user.email, subject=subject, text="\n".join([f"Hello {user.full_name},", *lines, f"Login: {urls}"]), tenant=tenant,
+                   template="staff_onboarding" if invited else "email_changed", html_body=render_branded_html(title=title, pharmacy=tenant, button=button, paragraphs=lines))
+        if not invited:  # warn the old address too, so an unexpected change is noticed
+            warning = [f"The email address on your {tenant.name} account was changed by an administrator, so this address can no longer be used to sign in.",
+                       "If you did not expect this, contact your pharmacy administrator."]
+            send_email(to=old_email, subject=subject, text="\n".join([f"Hello {user.full_name},", *warning]), tenant=tenant, template="email_changed",
+                       html_body=render_branded_html(title=title, pharmacy=tenant, paragraphs=warning))
 
 
 class RoleSerializer(serializers.ModelSerializer):
