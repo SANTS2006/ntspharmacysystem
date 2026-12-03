@@ -158,3 +158,19 @@ def test_tenant_dashboard_counts_and_scope(env):
     assert m["scope"] == "branch" and m["branches"] == 1 and m["employees"] == 1
     assert env["admin_b"].get("/api/v1/tenants/dashboard/").data["branches"] == 1
     assert api().get("/api/v1/tenants/dashboard/").status_code == 401
+
+
+def test_branch_manager_can_add_a_cashier_but_not_a_stronger_role(env):
+    from .test_foundation import api, login
+    g = env["g"]
+    User.objects.create_user("bm@green.test", "Staff-Passw0rd-123!", tenant=g, full_name="Bea", role=g.roles.get(code="branch_manager"), branch=env["main"])
+    bm = api("greenlife", login("greenlife", "bm@green.test", "Staff-Passw0rd-123!").data["tokens"]["access"])
+    may = {r["code"] for r in bm.get("/api/v1/roles/").data if r["assignable"]}
+    assert {"cashier", "pharmacy_technician", "delivery_personnel"} <= may
+    assert not may & {"pharmacy_admin", "pharmacist", "accountant", "hr_manager"}
+    new = {"full_name": "New Person", "branch": env["main"].pk}
+    r = bm.post("/api/v1/staff/", {**new, "email": "till@green.test", "role": "cashier"}, format="json")
+    assert r.status_code == 201, r.data
+    r = bm.post("/api/v1/staff/", {**new, "email": "boss@green.test", "role": "pharmacy_admin"}, format="json")
+    assert r.status_code == 400, r.data
+

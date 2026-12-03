@@ -17,12 +17,18 @@ from .permissions import HasTenantPermission
 from .permissions_registry import PERMISSIONS, STAFF_ROLE_CODES
 
 
+# holding the key gives at least the access of the values, so they do not count as extra access
+IMPLIED = {"sales.view_branch": {"sales.view_own"}}  # seeing the branch's sales includes seeing one's own
+
+
 def can_assign(actor: User, role: Role) -> bool:
     """Anti-escalation: only a pharmacy admin may grant admin; everyone else only roles whose permissions
     are a subset of their own."""
     if role.code == "pharmacy_admin":
         return actor.role.code == "pharmacy_admin"
-    return set(role.permissions) <= set(actor.role.permissions)
+    mine = set(actor.role.permissions)
+    mine.update(*(IMPLIED[p] for p in mine & set(IMPLIED)))
+    return set(role.permissions) <= mine
 
 
 class TenantRoleField(serializers.SlugRelatedField):
@@ -151,10 +157,15 @@ class StaffDetailView(TenantContextMixin, StaffScopedMixin, RetrieveUpdateAPIVie
 
 
 class RoleSerializer(serializers.ModelSerializer):
+    assignable = serializers.SerializerMethodField()  # may the signed-in person give someone this role?
+
     class Meta:
         model = Role
-        fields = ["id", "code", "name", "permissions", "branch_scoped", "is_system"]
+        fields = ["id", "code", "name", "permissions", "branch_scoped", "is_system", "assignable"]
         read_only_fields = ["id", "code", "name", "is_system"]
+
+    def get_assignable(self, role) -> bool:
+        return can_assign(self.context["request"].user, role)
 
     def validate_permissions(self, perms):
         unknown = set(perms) - PERMISSIONS

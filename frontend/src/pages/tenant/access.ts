@@ -23,7 +23,7 @@ export const MODULE_ACCESS = {
   payroll: any("payroll.view"),
   hr: any("hr.view"),
   staff: any("staff.view"),
-  roles: any("staff.view"),
+  roles: any("role.manage"),
   branches: any("branch.view"),
   "pharmacy-settings": any("settings.manage"),
   subscription: any("settings.manage"),

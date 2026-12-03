@@ -53,7 +53,7 @@ export function Branches() {
 
 // ---------------- Staff ----------------
 interface Staff { id: number; email: string; full_name: string; phone: string; role: string; role_name: string; branch: number | null; branch_name: string | null; is_active: boolean; must_change_password: boolean }
-export interface Role { id: number; code: string; name: string; permissions: string[]; branch_scoped: boolean }
+export interface Role { id: number; code: string; name: string; permissions: string[]; branch_scoped: boolean; assignable: boolean }
 
 export function useBranchOptions(): [string, string][] {
   const { can } = useAuth();
@@ -68,6 +68,10 @@ export function StaffPage() {
   const roles = useQuery({ queryKey: ["roles"], queryFn: () => api<Role[]>("/roles/") });
   const branches = useBranchOptions();
   const roleOptions = (roles.data ?? []).filter((r) => r.code !== "customer").map((r) => [r.code, r.name] as [string, string]);
+  // only roles this person may give are offered, and only people holding one of them can be changed
+  const grantable = (roles.data ?? []).filter((r) => r.code !== "customer" && r.assignable);
+  const grantOptions = grantable.map((r) => [r.code, r.name] as [string, string]);
+  const mayChange = (code: string | null) => grantable.some((r) => r.code === code);
   const done = (text: string) => { qc.invalidateQueries({ queryKey: ["staff"] }); toast(text); };
   const toggle = async (s: Staff) => {
     const verb = s.is_active ? "Deactivate" : "Activate";
@@ -78,7 +82,7 @@ export function StaffPage() {
     { name: "full_name", label: "Full name", defaultValue: s?.full_name }, { name: "email", label: "Email address", type: "email", defaultValue: s?.email },
     { name: "phone", label: "Phone number", type: "tel", required: false, defaultValue: s?.phone },
     ...(s && s.email === user?.email ? [] : [
-      { name: "role", label: "Role", type: "select" as const, options: roleOptions, defaultValue: s?.role },
+      { name: "role", label: "Role", type: "select" as const, options: grantOptions, defaultValue: s?.role },
       { name: "branch", label: "Branch", type: "select" as const, required: false, options: [["", "No branch (whole pharmacy)"] as [string, string], ...branches], defaultValue: s?.branch ?? user?.branch ?? "", hint: "Required for branch-based roles" }]),
     ...(s ? [] : [{ name: "use_invitation", label: "Send an invitation link (recommended)", type: "checkbox" as const, defaultValue: true }]),
   ];
@@ -93,7 +97,7 @@ export function StaffPage() {
           { key: "role", header: "Role", render: (s) => s.role_name, sort: (s) => s.role_name },
           { key: "branch", header: "Branch", render: (s) => s.branch_name ?? "All branches" },
           { key: "status", header: "Status", render: (s) => <StatusBadge status={s.is_active ? (s.must_change_password ? "invited" : "active") : "deactivated"} /> },
-          ...(manage ? [{ key: "actions", header: "Actions", align: "right" as const, render: (s: Staff) => <span className="inline-flex gap-1.5"><button className="btn-link" onClick={() => setEditing(s)}><Pencil size={13} aria-hidden />Edit</button>{s.email !== user?.email && <button className={`btn-link ${s.is_active ? "btn-link-danger" : ""}`} onClick={() => toggle(s)}><Power size={13} aria-hidden />{s.is_active ? "Deactivate" : "Activate"}</button>}</span> }] : []),
+          ...(manage ? [{ key: "actions", header: "Actions", align: "right" as const, render: (s: Staff) => mayChange(s.role) && <span className="inline-flex gap-1.5"><button className="btn-link" onClick={() => setEditing(s)}><Pencil size={13} aria-hidden />Edit</button>{s.email !== user?.email && <button className={`btn-link ${s.is_active ? "btn-link-danger" : ""}`} onClick={() => toggle(s)}><Power size={13} aria-hidden />{s.is_active ? "Deactivate" : "Activate"}</button>}</span> }] : []),
         ]} />
       {editing && <FormModal title={editing === "new" ? "Add staff member" : `Edit ${editing.full_name}`} fields={fields(editing === "new" ? undefined : editing)} onClose={() => setEditing(null)} submitLabel={editing === "new" ? "Add staff member" : "Save changes"}
         onSubmit={async (v) => {
