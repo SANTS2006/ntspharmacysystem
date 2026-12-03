@@ -66,7 +66,7 @@ def register_pharmacy(*, actor, admin_full_name, admin_email, admin_phone="", us
 def update_administrator(pharmacy: Pharmacy, *, actor, request=None, admin_full_name=None, admin_email=None, admin_phone=None, use_invitation=False):
     """Edit the pharmacy's first administrator. Changing the sign-in address ends that account's sessions."""
     from rest_framework.exceptions import ValidationError
-    admin = User.objects.filter(tenant=pharmacy, role__code="pharmacy_admin").order_by("date_joined", "pk").first()
+    admin = User.objects.filter(User.holding("pharmacy_admin"), tenant=pharmacy).distinct().order_by("date_joined", "pk").first()
     if admin is None:
         raise ValidationError({"admin_email": "This pharmacy has no administrator account."})
     changed = []

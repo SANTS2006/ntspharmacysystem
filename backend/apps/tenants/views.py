@@ -162,7 +162,7 @@ class PharmacyDetailExtrasView(APIView):
         pharmacy = get_object_or_404(Pharmacy, pk=pk)
         with unscoped():
             branches = list(Branch.objects.filter(tenant=pharmacy).values("id", "name", "code", "status"))
-        admins = list(User.objects.filter(tenant=pharmacy, role__code="pharmacy_admin")
+        admins = list(User.objects.filter(User.holding("pharmacy_admin"), tenant=pharmacy)
                       .values("id", "email", "full_name", "phone", "is_active", "must_change_password"))
         sub = getattr(pharmacy, "subscription", None) if hasattr(pharmacy, "subscription") else None
         return Response({

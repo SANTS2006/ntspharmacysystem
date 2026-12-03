@@ -1,5 +1,7 @@
 /** Application shell shared by every signed-in area (platform, pharmacy staff and customers): grouped sidebar with the signed-in
  *  person at the bottom, top bar with page search, theme switch, live notifications and the account menu. */
+import { errorMessage, useToast } from "../ui";
+import { api } from "../../lib/api";
 import { ChevronRight, LogOut, Menu, Moon, Search, Settings, Sun, X, type LucideIcon } from "lucide-react";
 import { Suspense, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
@@ -98,6 +100,25 @@ function SidebarNav({ groups, label }: { groups: NavGroup[]; label: string }) {
   );
 }
 
+/** Shown to people who hold more than one role. The whole app reloads after a switch, so nothing from the previous role stays on screen. */
+function RoleSwitcher({ base }: { base: string }) {
+  const { user } = useAuth(); const toast = useToast();
+  const [busy, setBusy] = useState(false);
+  if (!user?.roles || user.roles.length < 2) return null;
+  const change = async (role: string) => {
+    setBusy(true);
+    try { await api("/auth/switch-role/", { method: "POST", body: { role }, tenant: user.tenant_slug }); window.location.assign(`${base}/dashboard`); }
+    catch (e) { setBusy(false); toast(errorMessage(e), "error"); }
+  };
+  return (
+    <label className="mx-3 block text-[10.5px] font-semibold uppercase tracking-wide text-[#a9bfd1]">Acting as
+      <select aria-label="Switch role" className="mt-1 w-full !text-sm normal-case" value={user.role ?? ""} disabled={busy} onChange={(e) => void change(e.target.value)}>
+        {user.roles.map((r) => <option key={r.code} value={r.code}>{r.name}</option>)}
+      </select>
+    </label>
+  );
+}
+
 function SidebarUser({ roleLabel, settingsTo }: { roleLabel: string; settingsTo: string }) {
   const { user } = useAuth();
   if (!user) return null;
@@ -148,6 +169,7 @@ export function AppShell({ groups, brand, brandCaption, base, navLabel, roleLabe
         <span className="min-w-0"><span className="block truncate text-sm font-bold text-white">{brand.name}</span><span className="block truncate text-xs text-[#93abc0]">{brandCaption}</span></span>
       </Link>
       <SidebarNav groups={groups} label={mobile ? `${navLabel} (mobile)` : navLabel} />
+      <RoleSwitcher base={base} />
       <SidebarUser roleLabel={roleLabel} settingsTo={settingsTo} />
     </>
   );

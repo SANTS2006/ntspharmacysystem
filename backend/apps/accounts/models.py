@@ -50,6 +50,8 @@ class User(AbstractBaseUser, PermissionsMixin):
     tenant = models.ForeignKey("tenants.Pharmacy", null=True, blank=True, on_delete=models.PROTECT, related_name="users")
     branch = models.ForeignKey("tenants.Branch", null=True, blank=True, on_delete=models.SET_NULL, related_name="staff")
     role = models.ForeignKey(Role, null=True, blank=True, on_delete=models.PROTECT, related_name="users")
+    # all roles the person may switch between; empty means only `role`
+    assigned_roles = models.ManyToManyField(Role, blank=True, related_name="holders")
     email = models.EmailField()
     full_name = models.CharField(max_length=200)
     phone = models.CharField(max_length=30, blank=True)
@@ -95,6 +97,18 @@ class User(AbstractBaseUser, PermissionsMixin):
     def temp_credentials_expired(self) -> bool:
         return bool(self.must_change_password and self.temp_password_expires_at
                     and self.temp_password_expires_at < timezone.now())
+
+    @staticmethod
+    def holding(code: str):
+        """Everyone who has this role, whether or not they are acting in it now. Use with .distinct()."""
+        return models.Q(role__code=code) | models.Q(assigned_roles__code=code)
+
+    def held_roles(self) -> list:
+        """Every role this person may switch to. `role` is the one they are acting in now."""
+        held = list(self.assigned_roles.all()) if self.pk else []
+        if self.role_id and self.role_id not in {r.pk for r in held}:
+            held.append(self.role)
+        return sorted(held, key=lambda r: r.name)
 
     def has_tenant_perm(self, codename: str) -> bool:
         if self.is_platform_admin or not self.role_id:

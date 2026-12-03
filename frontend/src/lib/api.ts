@@ -3,6 +3,7 @@ export interface User {
   id: number; email: string; full_name: string; role: string | null; permissions: string[];
   tenant_slug: string | null; branch: number | null; is_platform_admin: boolean; must_change_password: boolean; email_verified: boolean;
   phone?: string; avatar?: string | null; role_name?: string | null; branch_name?: string | null; pharmacy_name?: string | null; has_password?: boolean; date_joined?: string;
+  roles?: { code: string; name: string }[];
 }
 export class ApiError extends Error {
   constructor(public status: number, public code: string, message: string, public details?: unknown) { super(message); }

@@ -50,7 +50,7 @@ class DriversView(Base, APIView):
     required_permission = "delivery.manage"
 
     def get(self, request):
-        qs = User.objects.filter(tenant=request.user.tenant, is_active=True, role__code="delivery_personnel")
+        qs = User.objects.filter(User.holding("delivery_personnel"), tenant=request.user.tenant, is_active=True).distinct()
         ids = branch_ids_for(request.user)
         if ids:
             qs = qs.filter(branch_id__in=ids)

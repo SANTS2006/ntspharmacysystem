@@ -30,7 +30,7 @@ def assign(order_id, driver_id, *, actor: User, note="") -> Delivery:
         raise BusinessRuleViolation("Only delivery orders can be assigned to a driver.")
     if order.status not in (S.PREPARING, S.OUT_FOR_DELIVERY):
         raise BusinessRuleViolation("Orders can be assigned once they are being prepared.")
-    driver = User.objects.filter(pk=driver_id, tenant=order.tenant, is_active=True, role__code="delivery_personnel", branch_id=order.branch_id).first()
+    driver = User.objects.filter(User.holding("delivery_personnel"), pk=driver_id, tenant=order.tenant, is_active=True, branch_id=order.branch_id).distinct().first()
     if driver is None:
         raise ValidationError({"driver": "Choose an active delivery person of the order's branch."})
     if actor.is_branch_scoped and actor.branch_id != order.branch_id:

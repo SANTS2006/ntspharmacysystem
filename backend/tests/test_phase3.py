@@ -174,3 +174,52 @@ def test_branch_manager_can_add_a_cashier_but_not_a_stronger_role(env):
     r = bm.post("/api/v1/staff/", {**new, "email": "boss@green.test", "role": "pharmacy_admin"}, format="json")
     assert r.status_code == 400, r.data
 
+
+def test_a_person_with_several_roles_only_has_the_access_of_the_active_one(env):
+    from .test_foundation import api, login
+    pw = "Staff-Passw0rd-123!"
+    admin, main = env["admin_g"], env["main"].pk
+    body = {"email": "two@green.test", "full_name": "Two Hats", "branch": main, "use_invitation": False}
+    r = admin.post("/api/v1/staff/", {**body, "roles": ["cashier", "inventory_officer"]}, format="json")
+    assert r.status_code == 201, r.data
+    pk = r.data["id"]
+    assert r.data["roles"] == ["cashier", "inventory_officer"] and r.data["role"] == "cashier"
+    u = User.objects.get(pk=pk)
+    u.set_password(pw)
+    u.must_change_password = False
+    u.save()
+    tokens = login("greenlife", "two@green.test", pw).data["tokens"]
+    me = api("greenlife", tokens["access"])
+
+    def state():
+        d = me.get("/api/v1/auth/me/").data
+        return d["role"], set(d["permissions"]), [x["code"] for x in d["roles"]]
+
+    role, perms, held = state()
+    assert role == "cashier" and "pos.sell" in perms and "inventory.manage" not in perms and held == ["cashier", "inventory_officer"]
+    assert me.get("/api/v1/shifts/current/").status_code == 200 and me.get("/api/v1/inventory/alerts/").status_code == 403
+
+    switch = "/api/v1/auth/switch-role/"
+    for not_theirs in ("pharmacy_admin", "customer", "nonsense"):
+        assert me.post(switch, {"role": not_theirs}, format="json").status_code == 403
+    assert me.post(switch, {"role": "inventory_officer"}, format="json").status_code == 200
+    role, perms, held = state()
+    assert role == "inventory_officer" and "pos.sell" not in perms and held == ["cashier", "inventory_officer"]
+    assert me.get("/api/v1/shifts/current/").status_code == 403 and me.get("/api/v1/inventory/alerts/").status_code == 200
+    assert me.post(switch, {"role": "cashier"}, format="json").status_code == 200
+
+    # holding a stronger role protects the account, even while acting in a weaker one
+    bm_user = User.objects.get(email="m@green.test")
+    bm_user.set_password(pw)
+    bm_user.must_change_password = False
+    bm_user.save()
+    bm = api("greenlife", login("greenlife", "m@green.test", pw).data["tokens"]["access"])
+    assert bm.patch(f"/api/v1/staff/{pk}/", {"full_name": "Hijack"}, format="json").status_code == 400
+
+    # removing a role takes effect at once and ends the existing session
+    r = admin.patch(f"/api/v1/staff/{pk}/", {"roles": ["inventory_officer"]}, format="json")
+    assert r.status_code == 200 and r.data["role"] == "inventory_officer" and r.data["roles"] == ["inventory_officer"], r.data
+    assert api("greenlife", tokens["access"]).post("/api/v1/auth/refresh/", {"refresh": tokens["refresh"]}, format="json").status_code == 401
+    assert admin.patch(f"/api/v1/staff/{pk}/", {"roles": []}, format="json").status_code == 400
+    assert [s["id"] for s in admin.get("/api/v1/staff/?role__code=inventory_officer").data["results"]] == [pk]
+

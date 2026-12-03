@@ -1,3 +1,6 @@
+from apps.audit import services as audit
+from rest_framework.exceptions import PermissionDenied
+from django.db import transaction
 from django.contrib.auth.password_validation import validate_password
 from rest_framework import serializers, status
 from rest_framework.exceptions import ValidationError
@@ -28,12 +31,16 @@ class UserSerializer(serializers.ModelSerializer):
     branch_name = serializers.CharField(source="branch.name", default=None)
     pharmacy_name = serializers.CharField(source="tenant.name", default=None)
     has_password = serializers.SerializerMethodField()
+    roles = serializers.SerializerMethodField()
 
     class Meta:
         model = User
         fields = ["id", "email", "full_name", "phone", "role", "permissions", "tenant_slug", "branch",
                   "is_platform_admin", "email_verified", "must_change_password",
-                  "avatar", "role_name", "branch_name", "pharmacy_name", "has_password", "date_joined"]
+                  "avatar", "role_name", "branch_name", "pharmacy_name", "has_password", "date_joined", "roles"]
+
+    def get_roles(self, user):  # what the person can switch to
+        return [{"code": r.code, "name": r.name} for r in user.held_roles()] if user.tenant_id else []
 
     def get_avatar(self, user):
         return user.avatar.url if user.avatar else None
@@ -148,6 +155,25 @@ class MeView(TenantContextMixin, APIView):
 
     def get(self, request):
         return Response(UserSerializer(request.user).data)
+
+
+class SwitchRoleView(TenantContextMixin, APIView):
+    """Act in another of your own roles. Only that role's permissions apply until you switch again."""
+
+    def post(self, request):
+        user = request.user
+        code = str(request.data.get("role", ""))
+        role = next((r for r in user.held_roles() if r.code == code and r.tenant_id == user.tenant_id and r.code != "customer"), None) if user.tenant_id else None
+        if role is None:
+            raise PermissionDenied("You do not have that role.")
+        if role.pk != user.role_id:
+            old = user.role
+            with transaction.atomic():
+                user.assigned_roles.add(old, role)  # the role being left stays available
+                user.role = role
+                user.save(update_fields=["role"])
+                audit.record("auth.role_switched", actor=user, tenant=user.tenant, request=request, old=old.code, new=role.code)
+        return Response(UserSerializer(user).data)
 
 
 class ChangePasswordView(TenantContextMixin, APIView):

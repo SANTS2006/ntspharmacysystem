@@ -29,3 +29,12 @@ Google OAuth, customer registration + 6-character email verification, device/ses
 ## Google sign-in for the platform admin
 
 The platform sign-in page shows a Google button when `GOOGLE_OAUTH_CLIENT_ID` is set. It only signs in an **existing, active** platform admin whose email matches the verified Google account; it never creates accounts. In Google Cloud, create an OAuth *Web application* client and add the site's address (and `http://localhost:5173` for development) as an authorised JavaScript origin. Tested with a mocked verifier only, not yet against real Google.
+
+## Several roles and role switching
+
+- A staff member can hold several roles (Staff → Add or Edit → Roles). They act in **one at a time**, chosen with **Acting as** in the sidebar.
+- Only the active role's permissions apply, on the server as well as on screen. `User.role` is the active role; `User.assigned_roles` is everything they may switch to.
+- Switching is audited and applies to all of that person's sessions. Changing which roles someone holds ends their sessions.
+- You can only give roles you could assign yourself, and can only change a person if you could assign **every** role they hold. Nobody can change their own roles.
+- Branch is required when any held role is branch-based. Segregation checks (for example approving your own payroll run) compare people, so switching roles does not bypass them.
+- Delivery drivers and stock-alert recipients are chosen by roles held; in-app notifications follow the active role.

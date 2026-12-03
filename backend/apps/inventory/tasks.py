@@ -38,12 +38,12 @@ def send_stock_alerts() -> int:
         tenants = list(Pharmacy.objects.filter(status="active"))
     for t in tenants:
         with tenant_context(t):
-            admins = list(User.objects.filter(tenant=t, is_active=True, role__code="pharmacy_admin"))
+            admins = list(User.objects.filter(User.holding("pharmacy_admin"), tenant=t, is_active=True).distinct())
             for branch in Branch.objects.filter(status="active").select_related("tenant"):
                 low, near, expired = stock_alert_summary(branch)
                 if not (low or near or expired):
                     continue
-                managers = list(User.objects.filter(tenant=t, is_active=True, role__code="branch_manager", branch=branch))
+                managers = list(User.objects.filter(User.holding("branch_manager"), tenant=t, is_active=True, branch=branch).distinct())
                 text = "\n".join([f"Stock alerts for {t.name} / {branch.name}", "", "LOW STOCK", *low, "", "NEAR EXPIRY", *near, "", "EXPIRED (not sellable)", *expired])
                 for u in {x.pk: x for x in admins + managers}.values():
                     send_email(to=u.email, subject=f"Stock alerts: {branch.name}", text=text, tenant=t, template="stock_alert")

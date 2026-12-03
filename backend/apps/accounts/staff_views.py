@@ -39,15 +39,16 @@ class TenantRoleField(serializers.SlugRelatedField):
 
 
 class StaffSerializer(serializers.ModelSerializer):
-    role = TenantRoleField(slug_field="code")
+    role = TenantRoleField(slug_field="code", required=False)
     role_name = serializers.CharField(source="role.name", read_only=True)
     branch_name = serializers.CharField(source="branch.name", read_only=True, default=None)
     use_invitation = serializers.BooleanField(write_only=True, default=True)
+    roles = serializers.ListField(child=serializers.CharField(), required=False, write_only=True, allow_empty=False, max_length=12)
 
     class Meta:
         model = User
         fields = ["id", "email", "full_name", "phone", "role", "role_name", "branch", "branch_name", "is_active",
-                  "must_change_password", "date_joined", "use_invitation"]
+                  "must_change_password", "date_joined", "use_invitation", "roles"]
         read_only_fields = ["id", "must_change_password", "date_joined"]
 
     def validate_role(self, role):
@@ -57,6 +58,19 @@ class StaffSerializer(serializers.ModelSerializer):
         if not can_assign(actor, role):
             raise serializers.ValidationError("You cannot assign a role with more access than your own.")
         return role
+
+    def validate_roles(self, codes):
+        found = {r.code: r for r in Role.objects.filter(tenant=self.context["request"].tenant, code__in=codes)}
+        if set(codes) - set(found):
+            raise serializers.ValidationError("Select a valid staff role.")
+        return [self.validate_role(found[c]) for c in dict.fromkeys(codes)]
+
+    def to_representation(self, user):
+        data = super().to_representation(user)
+        held = user.held_roles()
+        data["roles"] = [r.code for r in held]
+        data["role_names"] = [r.name for r in held]
+        return data
 
     def validate_branch(self, branch):
         actor, tenant = self.context["request"].user, self.context["request"].tenant
@@ -76,23 +90,37 @@ class StaffSerializer(serializers.ModelSerializer):
         return value
 
     def validate(self, attrs):
-        role, branch = attrs.get("role") or (self.instance and self.instance.role), attrs.get("branch", self.instance.branch if self.instance else None)
-        if role is not None and role.branch_scoped and branch is None:
+        # `roles` gives the whole set; a lone `role` replaces it with that one
+        chosen = attrs.pop("roles", None) or ([attrs["role"]] if attrs.get("role") else None)
+        held = chosen if chosen is not None else (self.instance.held_roles() if self.instance else [])
+        if not held:
+            raise serializers.ValidationError({"role": "Choose at least one role."})
+        branch = attrs.get("branch", self.instance.branch if self.instance else None)
+        if branch is None and any(r.branch_scoped for r in held):
             raise serializers.ValidationError({"branch": "This role must be assigned to a branch."})
         if self.instance:
             actor = self.context["request"].user
-            if self.instance.pk == actor.pk and ({"role", "is_active", "branch"} & set(attrs)):
+            if self.instance.pk == actor.pk and (chosen is not None or {"is_active", "branch"} & set(attrs)):
                 raise serializers.ValidationError("You cannot change your own role, branch or status.")
-            if not can_assign(actor, self.instance.role):
+            # every role they hold counts, not only the one they are acting in
+            if not all(can_assign(actor, r) for r in self.instance.held_roles()):
                 raise serializers.ValidationError("You cannot modify a user with more access than your own.")
+        if chosen is not None:
+            current = self.instance.role if self.instance else None
+            wanted = attrs.get("role") or current
+            attrs["role"] = wanted if wanted in chosen else chosen[0]  # stay in the role they are using if they keep it
+            attrs["held_roles"] = chosen
         return attrs
 
 
 class StaffScopedMixin:
     def get_queryset(self):
         u = self.request.user
-        qs = (User.objects.filter(tenant=u.tenant, role__code__in=STAFF_ROLE_CODES).select_related("role", "branch")
+        qs = (User.objects.filter(tenant=u.tenant, role__code__in=STAFF_ROLE_CODES).select_related("role", "branch").prefetch_related("assigned_roles")
               .order_by("full_name"))
+        code = self.request.query_params.get("role__code")
+        if code:  # anyone holding the role, not only those acting in it right now
+            qs = qs.filter(pk__in=User.objects.filter(User.holding(code), tenant=u.tenant).values("pk"))
         return qs.filter(branch_id=u.branch_id) if u.is_branch_scoped else qs
 
 
@@ -101,13 +129,15 @@ class StaffListCreateView(TenantContextMixin, StaffScopedMixin, ListCreateAPIVie
     permission_classes = [HasTenantPermission]
     required_permissions = {"GET": "staff.view", "POST": "staff.manage"}
     search_fields = ["full_name", "email", "phone"]
-    filterset_fields = ["role__code", "branch", "is_active"]
+    filterset_fields = ["branch", "is_active"]
 
     @transaction.atomic
     def perform_create(self, serializer):
         d, actor, tenant = dict(serializer.validated_data), self.request.user, self.request.tenant
         invite = d.pop("use_invitation", True)
+        held = d.pop("held_roles")
         user = User.objects.create_user(tenant=tenant, created_by=actor, password=None, **d)
+        user.assigned_roles.set(held)
         urls = site_url(tenant.slug, "/login")
         if invite:
             user.set_unusable_password()
@@ -119,7 +149,7 @@ class StaffListCreateView(TenantContextMixin, StaffScopedMixin, ListCreateAPIVie
             temp = services.build_default_password(tenant.name)
             services.issue_temporary_credentials(user, temp)
             cred, method = f"Temporary password: {temp} (expires in {settings.TEMP_CREDENTIAL_TTL_HOURS} hours; you must change it at first login).", "temporary_password"
-        audit.record("staff.created", actor=actor, target=user, branch_id=user.branch_id, request=self.request, role=user.role.code)
+        audit.record("staff.created", actor=actor, target=user, branch_id=user.branch_id, request=self.request, role=user.role.code, roles=sorted(r.code for r in held))
         audit.record("auth.credentials_issued", actor=actor, target=user, branch_id=user.branch_id, request=self.request, method=method)
         text = f"Hello {user.full_name},\nYou have been added to {tenant.name} as {user.role.name}.\nLogin: {urls}\nEmail: {user.email}\n{cred}"
         send_email(to=user.email, subject=f"Your {tenant.name} staff account", text=text, tenant=tenant, template="staff_onboarding",
@@ -140,15 +170,21 @@ class StaffDetailView(TenantContextMixin, StaffScopedMixin, RetrieveUpdateAPIVie
     def perform_update(self, serializer):
         old = self.get_object()
         old_role, old_active = old.role.code, old.is_active
+        old_held = sorted(r.code for r in old.held_roles())
         serializer.validated_data.pop("use_invitation", None)
+        held = serializer.validated_data.pop("held_roles", None)
         user = serializer.save()
-        revoke = (user.role.code != old_role) or (old_active and not user.is_active)
+        if held is not None:
+            user.assigned_roles.set(held)
+            getattr(user, "_prefetched_objects_cache", {}).clear()
+        new_held = sorted(r.code for r in user.held_roles())
+        revoke = (user.role.code != old_role) or (new_held != old_held) or (old_active and not user.is_active)
         if revoke:
             user.credential_version += 1  # role change / deactivation takes effect immediately
             user.save(update_fields=["credential_version"])
-        if user.role.code != old_role:
+        if user.role.code != old_role or new_held != old_held:
             audit.record("staff.role_changed", actor=self.request.user, target=user, branch_id=user.branch_id,
-                         request=self.request, old=old_role, new=user.role.code)
+                         request=self.request, old=old_role, new=user.role.code, old_roles=old_held, new_roles=new_held)
         if old_active != user.is_active:
             audit.record("staff.activated" if user.is_active else "staff.deactivated", actor=self.request.user,
                          target=user, branch_id=user.branch_id, request=self.request)

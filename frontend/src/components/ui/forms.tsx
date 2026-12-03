@@ -5,7 +5,7 @@ import { BarcodeScanner } from "../BarcodeScanner";
 
 export interface FieldDef {
   name: string; label: string;
-  type?: "text" | "number" | "email" | "password" | "tel" | "url" | "date" | "time" | "datetime-local" | "month" | "textarea" | "select" | "checkbox" | "file" | "color" | "location" | "barcode";
+  type?: "text" | "number" | "email" | "password" | "tel" | "url" | "date" | "time" | "datetime-local" | "month" | "textarea" | "select" | "checkbox" | "file" | "color" | "location" | "barcode" | "checklist";
   options?: [string, string][]; defaultValue?: string | number | boolean | null; required?: boolean; placeholder?: string; hint?: ReactNode;
   min?: number | string; max?: number | string; step?: string; maxLength?: number; minLength?: number; accept?: string; wide?: boolean; autoComplete?: string;
 }
@@ -107,6 +107,16 @@ export function FormFields({ fields, values, set, setFile, errors = {} }: { fiel
         const wide = f.wide ?? (f.type === "textarea" || fields.length === 1);
         const error = errors[f.name];
         const common = { name: f.name, required, autoFocus: i === 0, "aria-invalid": error ? true : undefined, className: "mt-1.5 w-full" };
+        if (f.type === "checklist") {
+          const chosen = (values[f.name] ?? "").split(",").filter(Boolean);
+          return (
+            <fieldset key={f.name} className="sm:col-span-2">
+              <legend className="field-label">{f.label}</legend>
+              <div className="mt-1.5 grid gap-2 sm:grid-cols-2">{f.options?.map(([v, text]) => (
+                <label key={v} className="flex items-center gap-2.5 rounded-xl border border-line px-3 py-2 text-sm"><input type="checkbox" checked={chosen.includes(v)} onChange={(e) => set(f.name, (e.target.checked ? [...chosen, v] : chosen.filter((x) => x !== v)).join(","))} />{text}</label>))}</div>
+              {error ? <span role="alert" className="mt-1 block text-xs text-danger">{error}</span> : f.hint && <span className="mt-1 block text-xs text-muted">{f.hint}</span>}
+            </fieldset>);
+        }
         if (f.type === "checkbox") {
           return <label key={f.name} className="flex items-start gap-2.5 text-sm sm:col-span-2"><input type="checkbox" className="mt-0.5" checked={values[f.name] === "true"} onChange={(e) => set(f.name, e.target.checked ? "true" : "")} /><span>{f.label}{f.hint && <span className="block text-xs text-muted">{f.hint}</span>}</span></label>;
         }
