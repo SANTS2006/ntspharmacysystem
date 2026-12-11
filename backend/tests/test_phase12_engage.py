@@ -126,7 +126,7 @@ def test_inquiries_and_feedback(eng):
 
 # ---------------- institutional requests ----------------
 def test_institutional_requests(eng):
-    body = {"organisation": "City Hospital", "contact_person": "Dr Sesay", "email": "proc@hospital.example", "phone": "077", "service_required": "Bulk supply", "products_required": "Gloves, masks", "quantity": "5000", "requested_date": "2027-02-01"}
+    body = {"organisation": "City Hospital", "contact_person": "Dr Sesay", "email": "proc@hospital.example", "phone": "077123456", "service_required": "Bulk supply", "products_required": "Gloves, masks", "quantity": "5000", "requested_date": "2027-02-01"}
     c = api()
     r = c.post("/api/v1/public/pharmacies/greenlife/institutional-requests/", body, format="json")
     assert r.status_code == 201 and any(m.to == ["proc@hospital.example"] and "received your request" in m.body for m in mail.outbox)
@@ -170,7 +170,7 @@ def test_delivery_assignment_and_driver_workflow(eng):
     assert [d["status"] for d in eng["cash"].get("/api/v1/deliveries/").data["results"]].count("assigned") == 1
     assert [d["name"] for d in eng["cash"].get("/api/v1/deliveries/drivers/").data] == ["DRV Driver", "DRV2 Driver"]
     mine = eng["drv"].get("/api/v1/deliveries/mine/").data
-    assert len(mine) == 1 and mine[0]["address"] == "12 Main St" and mine[0]["collect"] == "22.00" and mine[0]["customer_phone"] == "077"
+    assert len(mine) == 1 and mine[0]["address"] == "12 Main St" and mine[0]["collect"] == "22.00" and mine[0]["customer_phone"] == "+23277123456"
     did = mine[0]["id"]
     assert eng["drv2"].post(f"/api/v1/deliveries/{did}/pickup/").status_code == 404  # drivers only touch their own deliveries
     assert eng["drv"].post(f"/api/v1/deliveries/{did}/deliver/").status_code == 409  # pick up first

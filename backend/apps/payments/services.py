@@ -29,7 +29,10 @@ ONLINE = "monime"
 
 def provider_ready(tenant=None) -> bool:
     """Credentials are platform-wide (environment), so every pharmacy can take mobile money as soon as they are set."""
-    return monime.ready()
+    if tenant is None:
+        return monime.ready()
+    with tenant_context(tenant):  # that pharmacy's own space, or the platform's while the fallback is on
+        return monime.ready()
 
 
 to_minor = monime.to_minor
@@ -251,11 +254,25 @@ def claim_collection(reference: str, *, amount: Decimal, branch_id: int, used_fo
 
 
 # ---------------- webhooks ----------------
-def handle_webhook(raw_body: bytes, signature_header: str) -> tuple[int, str]:
+def _webhook_secrets(slug) -> list:
+    """The pharmacy's own webhook secret when the address names one, then the platform's."""
+    out = []
+    if slug:
+        from apps.tenants.models import Pharmacy
+        t = Pharmacy.objects.filter(slug=slug).first()
+        own = monime.tenant_config(t) if t else None
+        if own is not None and own.webhook_secret:
+            out.append(own.webhook_secret)
+    pc = monime.platform_config()
+    if pc.webhook_secret:
+        out.append(pc.webhook_secret)
+    return out
+
+
+def handle_webhook(raw_body: bytes, signature_header: str, slug=None) -> tuple[int, str]:
     """Returns (http_status, outcome). Invalid signature -> 400 before anything in the body is trusted.
     The body only says WHICH object changed; its state is always fetched from the provider."""
-    cfg = monime.config()
-    if not (cfg.ready and monime.verify_signature(cfg.webhook_secret, signature_header, raw_body)):
+    if not any(monime.verify_signature(s, signature_header, raw_body) for s in _webhook_secrets(slug)):
         return 400, "invalid_signature"
     try:
         payload = json.loads(raw_body)
@@ -293,7 +310,9 @@ def handle_webhook(raw_body: bytes, signature_header: str) -> tuple[int, str]:
         invoice = Invoice.objects.select_related("pharmacy").filter(provider_session_id=object_id).first()
         if invoice is not None:
             from apps.billing.services import apply_invoice_session
-            return done(apply_invoice_session(invoice.pk, monime.retrieve_checkout_session(object_id)), invoice.pharmacy)
+            with monime.platform_credentials():
+                session = monime.retrieve_checkout_session(object_id)
+            return done(apply_invoice_session(invoice.pk, session), invoice.pharmacy)
         return done("ignored", status="ignored")
     except monime.ProviderError:
         WebhookEvent.objects.filter(pk=ev.pk).delete()  # let the provider retry later

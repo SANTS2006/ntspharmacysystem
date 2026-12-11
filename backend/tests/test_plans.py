@@ -123,3 +123,27 @@ def test_limits_are_enforced_by_the_api(env, pc):
     assert a.patch(f"/api/v1/staff/{env['cash'].pk}/", {"is_active": True}, format="json").status_code == 403
     # other pharmacies with no subscription are never limited
     assert env["admin_b"].post("/api/v1/branches/", {"name": "N", "code": "NEW"}, format="json").status_code == 201
+
+
+def test_plan_modules_are_enforced_on_the_api(env, pc):
+    from apps.billing import services
+    plan = Plan.objects.get(pk=make(pc, "lite", modules=["medicines"])["id"])
+    services.issue_invoice(pharmacy=env["g"], plan=plan, actor=None)
+    a = env["admin_g"]
+    assert a.get("/api/v1/medicines/").status_code == 200
+    r = a.get("/api/v1/accounting/expenses/")
+    assert r.status_code == 403 and r.data["error"]["code"] == "feature_not_in_plan"
+    assert pc.post(P, {"name": "X", "code": "bad", "price": "5", "currency": "SLE", "interval": "monthly", "modules": ["nope"]}, format="json").status_code == 400
+    Plan.objects.filter(pk=plan.pk).update(modules=[])
+    assert a.get("/api/v1/accounting/expenses/").status_code == 200  # empty list = everything
+
+
+def test_modules_missing_from_the_plan_are_hidden_from_the_user_permissions(env):
+    from apps.billing.models import Plan, Subscription
+    me = lambda: env["admin_g"].get("/api/v1/auth/me/").data["permissions"]
+    assert "inventory.view" in me()
+    plan = Plan.objects.create(code="lite2", name="Lite", price=1, currency="SLE", interval="monthly", modules=["medicines"])
+    from apps.billing import lifecycle
+    lifecycle.start_subscription(env["g"], plan)
+    perms = me()
+    assert "medicine.view" in perms and "inventory.view" not in perms and "settings.manage" in perms

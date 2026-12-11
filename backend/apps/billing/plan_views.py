@@ -11,7 +11,7 @@ from apps.accounts.permissions import IsPlatformAdmin
 from . import plan_services as ps
 from .models import Invoice, Plan, PlanPriceHistory, Subscription
 
-EDITABLE = ["name", "code", "description", "interval", "max_branches", "max_users", "trial_days", "features", "annual_price"]
+EDITABLE = ["name", "code", "description", "interval", "max_branches", "max_users", "trial_days", "modules", "features", "annual_price"]
 
 
 class PlanSerializer(serializers.ModelSerializer):
@@ -20,8 +20,8 @@ class PlanSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Plan
-        fields = ["id", "code", "name", "description", "price", "annual_price", "currency", "interval", "max_branches", "max_users", "trial_days",
-                  "features", "is_active", "status", "subscribers", "created_at", "updated_at"]
+        fields = ["id", "code", "name", "description", "price", "annual_price", "currency", "interval", "max_branches", "max_users", "trial_days", "modules",
+                  "modules", "features", "is_active", "status", "subscribers", "created_at", "updated_at"]
         read_only_fields = ["id", "is_active", "status", "subscribers", "created_at", "updated_at"]
         extra_kwargs = {"max_branches": {"min_value": 1}, "max_users": {"min_value": 1}, "trial_days": {"max_value": 90}}
 
@@ -39,6 +39,12 @@ class PlanSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError("This plan code is already in use.")
         return v
 
+    def validate_modules(self, v):
+        from .entitlements import MODULES
+        if not isinstance(v, list) or set(v) - set(MODULES):
+            raise serializers.ValidationError("Choose from the listed modules.")
+        return v
+
     def validate_features(self, v):
         if not isinstance(v, list) or not all(isinstance(x, str) and 0 < len(x) <= 80 for x in v):
             raise serializers.ValidationError("Features must be a list of short text items.")
@@ -51,6 +57,7 @@ def with_counts(qs):
 
 class PlanListCreateView(APIView):
     permission_classes = [IsPlatformAdmin]
+    platform_permissions = {"GET": "plans.view", "POST": "plans.manage"}
 
     def get(self, request):
         ps.apply_due_price_changes()
@@ -64,6 +71,7 @@ class PlanListCreateView(APIView):
 
 class PlanDetailView(APIView):
     permission_classes = [IsPlatformAdmin]
+    platform_permissions = {"GET": "plans.view", "PATCH": "plans.manage", "DELETE": "plans.delete"}
 
     def get(self, request, pk):
         plan = get_object_or_404(with_counts(Plan.objects.all()), pk=pk)
@@ -93,6 +101,7 @@ class PlanDetailView(APIView):
 
 class PlanPriceView(APIView):
     permission_classes = [IsPlatformAdmin]
+    platform_permission = "plans.price"
 
     def post(self, request, pk):
         plan, d = get_object_or_404(Plan, pk=pk), request.data
@@ -108,6 +117,7 @@ class PlanPriceView(APIView):
 
 class PlanStateView(APIView):
     permission_classes = [IsPlatformAdmin]
+    platform_permission = "plans.manage"
 
     def post(self, request, pk):
         plan = ps.set_state(get_object_or_404(Plan, pk=pk), str(request.data.get("action", "")), actor=request.user, request=request)
@@ -116,6 +126,7 @@ class PlanStateView(APIView):
 
 class PlanSubscribersView(APIView):
     permission_classes = [IsPlatformAdmin]
+    platform_permission = "plans.view"
 
     def get(self, request, pk):
         plan = get_object_or_404(Plan, pk=pk)
@@ -127,6 +138,7 @@ class PlanSubscribersView(APIView):
 class PlanMigrateView(APIView):
     """Without confirm=true this only previews; with it, moves the tenants that fit and reports those that do not."""
     permission_classes = [IsPlatformAdmin]
+    platform_permission = "plans.migrate"
 
     def post(self, request, pk):
         old, new = get_object_or_404(Plan, pk=pk), get_object_or_404(Plan, pk=request.data.get("target"))

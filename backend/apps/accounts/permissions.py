@@ -16,8 +16,14 @@ class IsAuthenticatedAndSettled(BasePermission):
 
 
 class IsPlatformAdmin(IsAuthenticatedAndSettled):
+    """Platform staff. A view may add `platform_permission = "x.y"` (or a {method: "x.y"} dict) to narrow it to certain platform roles."""
+
     def has_permission(self, request, view):
-        return super().has_permission(request, view) and request.user.is_platform_admin
+        if not (super().has_permission(request, view) and request.user.is_platform_admin):
+            return False
+        need = getattr(view, "platform_permissions", None)
+        need = need.get(request.method) if isinstance(need, dict) else getattr(view, "platform_permission", None)
+        return need is None or request.user.has_platform_perm(need)
 
 
 class HasTenantPermission(IsAuthenticatedAndSettled):
@@ -27,7 +33,13 @@ class HasTenantPermission(IsAuthenticatedAndSettled):
     def has_permission(self, request, view):
         if not super().has_permission(request, view):
             return False
-        return request.user.has_tenant_perm(_needed(view, request))
+        needed = _needed(view, request)
+        if not request.user.has_tenant_perm(needed):
+            return False
+        if request.user.tenant_id:
+            from apps.billing import entitlements
+            entitlements.check_feature(request.user.tenant, needed)  # the plan must include this module
+        return True
 
 
 class IsPlatformAdminOrTenantPermission(IsAuthenticatedAndSettled):

@@ -1,4 +1,5 @@
 /** "Settings" for the signed-in person: profile and picture, email address, password, appearance, and (customers) their pharmacy profile. */
+import { PhoneInput } from "../../components/ui/PhoneInput";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Camera, Check, MapPin, Moon, Pencil, Plus, Sun, Trash2 } from "lucide-react";
 import { useRef, useState } from "react";
@@ -37,7 +38,7 @@ function ProfileTab({ user }: { user: User }) {
         <h2 className="section-title">Personal information</h2>
         <form className="mt-4 grid gap-4 sm:grid-cols-2" onSubmit={(e) => { e.preventDefault(); save.mutate(); }}>
           <label className="field-label">Full name<input required maxLength={200} className="mt-1.5 w-full" autoComplete="name" placeholder="Enter your full name" value={name} onChange={(e) => setName(e.target.value)} /></label>
-          <label className="field-label">Phone number<input maxLength={30} type="tel" className="mt-1.5 w-full" autoComplete="tel" placeholder="Enter your phone number" value={phone} onChange={(e) => setPhone(e.target.value)} /></label>
+          <div className="field-label"><span>Phone number</span><PhoneInput value={phone} onChange={setPhone} /></div>
           <div className="sm:col-span-2"><button className="btn btn-primary" disabled={save.isPending}>{save.isPending ? <Spinner /> : <Check size={16} aria-hidden />}Save changes</button></div>
         </form>
         <dl className="mt-6 grid gap-4 border-t border-line pt-5 text-sm sm:grid-cols-2">

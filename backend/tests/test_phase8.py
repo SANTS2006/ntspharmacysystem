@@ -66,7 +66,7 @@ def latest_code():
 
 def signup(slug="greenlife", email="cust@example.com", **kw):
     c = api(slug)
-    r = c.post("/api/v1/shop/register/", {"email": email, "password": CPW, "full_name": "Cust Omer", "phone": "077", "terms_accepted": True, **kw}, format="json")
+    r = c.post("/api/v1/shop/register/", {"email": email, "password": CPW, "full_name": "Cust Omer", "phone": "077123456", "terms_accepted": True, **kw}, format="json")
     return c, r
 
 
@@ -398,7 +398,7 @@ def test_qr_requests_reach_staff_but_are_not_sales_or_orders(env):
     env["admin"].get(f"/api/v1/branches/{env['main'].pk}/qr/")
     token = Branch.all_objects.get(pk=env["main"].pk).qr_token
     c = api()
-    body = {"customer_name": "Walk In", "customer_phone": "077111", "items": [{"medicine": env["para"].pk, "quantity": 2}, {"medicine": env["amox"].pk, "quantity": 1}]}
+    body = {"customer_name": "Walk In", "customer_phone": "077111222", "items": [{"medicine": env["para"].pk, "quantity": 2}, {"medicine": env["amox"].pk, "quantity": 1}]}
     r = c.post(f"/api/v1/public/menu/{token}/requests/", body, format="json")
     assert r.status_code == 201 and r.data["requires_prescription"] is True
     assert c.post(f"/api/v1/public/menu/{token}/requests/", {**body, "website": "spam"}, format="json").status_code == 201
@@ -432,10 +432,10 @@ def test_qr_menu_disabled_when_pharmacy_suspended(env):
 # ---------------- profile ----------------
 def test_customer_profile_validation_and_email_immutable(env):
     cl = customer(env)
-    r = cl.patch("/api/v1/shop/me/", {"full_name": "New Name", "phone": "088", "address": "5 Hill St", "delivery_addresses": [{"label": "Home", "address": "5 Hill St"}],
-                                       "emergency_contact_name": "Mum", "emergency_contact_phone": "099", "email": "hacker@example.com"}, format="json")
+    r = cl.patch("/api/v1/shop/me/", {"full_name": "New Name", "phone": "088123456", "address": "5 Hill St", "delivery_addresses": [{"label": "Home", "address": "5 Hill St"}],
+                                       "emergency_contact_name": "Mum", "emergency_contact_phone": "099123456", "email": "hacker@example.com"}, format="json")
     assert r.status_code == 200 and r.data["full_name"] == "New Name" and r.data["email"] == "cust@example.com"
-    assert User.objects.get(email="cust@example.com").phone == "088"
+    assert User.objects.get(email="cust@example.com").phone == "+23288123456"
     assert cl.patch("/api/v1/shop/me/", {"delivery_addresses": [{"label": "x"}]}, format="json").status_code == 400
     assert cl.patch("/api/v1/shop/me/", {"notification_prefs": {"admin": True}}, format="json").status_code == 400
 

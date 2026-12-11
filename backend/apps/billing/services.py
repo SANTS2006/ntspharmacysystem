@@ -88,7 +88,8 @@ def void_invoice(invoice_id: int, *, actor, request=None) -> Invoice:
 def start_invoice_checkout(invoice_id: int, *, actor, request=None) -> Invoice:
     current = Invoice.objects.get(pk=invoice_id)
     if current.provider_session_id and current.status == Invoice.Status.ISSUED:
-        apply_invoice_session(current.pk, monime.retrieve_checkout_session(current.provider_session_id))
+        with monime.platform_credentials():
+            apply_invoice_session(current.pk, monime.retrieve_checkout_session(current.provider_session_id))
     return _open_invoice_checkout(invoice_id, actor=actor, request=request)
 
 
@@ -105,9 +106,10 @@ def _open_invoice_checkout(invoice_id: int, *, actor, request=None) -> Invoice:
     inv.checkout_attempt += 1
     reference = f"{inv.number}-{inv.checkout_attempt}"
     base = site_url(inv.pharmacy.slug, "/admin/subscription")
-    session = monime.create_checkout_session(key=monime.idempotency_key("inv", reference), reference=reference,
-                                             name=f"Subscription {inv.number}", amount_minor=monime.to_minor(inv.amount), currency=inv.currency,
-                                             success_url=f"{base}?payment=return", cancel_url=f"{base}?payment=cancelled")
+    with monime.platform_credentials():  # subscription money always goes to the platform
+        session = monime.create_checkout_session(key=monime.idempotency_key("inv", reference), reference=reference,
+                                                 name=f"Subscription {inv.number}", amount_minor=monime.to_minor(inv.amount), currency=inv.currency,
+                                                 success_url=f"{base}?payment=return", cancel_url=f"{base}?payment=cancelled")
     inv.provider_session_id, inv.checkout_url = str(session.get("id", ""))[:100], str(session.get("redirectUrl", ""))[:500]
     if not inv.provider_session_id or not inv.checkout_url.startswith("https://"):
         raise monime.ProviderError("The payment provider returned an invalid checkout session.")

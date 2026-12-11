@@ -111,6 +111,8 @@ class AnalyticsView(TenantContextMixin, APIView):
 
 class PlatformAnalyticsView(APIView):
     permission_classes = [IsPlatformAdmin]
+    platform_permission = "analytics.view"
 
     def get(self, request):
-        return Response(analytics.platform(_days(request)))
+        days = _days(request)
+        return Response({**analytics.platform(days), "billing": analytics.platform_billing(days)})

@@ -33,6 +33,7 @@ class Base:
 
 class PlatformWithdrawalsView(Base, APIView):
     permission_classes = [IsPlatformAdmin]
+    platform_permissions = {"GET": "finance.view", "POST": "finance.withdraw"}
 
     def owner_args(self, request):
         return "platform", None

@@ -29,7 +29,7 @@ def png():
 
 def test_profile_and_picture(env):
     c = env["cash"]
-    r = c.patch("/api/v1/auth/me/profile/", {"full_name": "New Name", "phone": "076", "email": "evil@x.test", "is_platform_admin": True}, format="json")
+    r = c.patch("/api/v1/auth/me/profile/", {"full_name": "New Name", "phone": "076123456", "email": "evil@x.test", "is_platform_admin": True}, format="json")
     assert r.status_code == 200 and r.data["full_name"] == "New Name" and r.data["email"] != "evil@x.test" and r.data["is_platform_admin"] is False
     bad = SimpleUploadedFile("a.png", b"<script>", content_type="image/png")
     assert c.post("/api/v1/auth/me/avatar/", {"avatar": bad}, format="multipart").status_code == 400

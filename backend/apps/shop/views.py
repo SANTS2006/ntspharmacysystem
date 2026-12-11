@@ -4,6 +4,8 @@ from django.db.models import Q
 from django.http import HttpResponse
 from django.shortcuts import get_object_or_404
 from rest_framework import serializers
+
+from apps.core.phone import PhoneField
 from rest_framework.exceptions import NotFound, PermissionDenied
 from rest_framework.pagination import PageNumberPagination
 from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
@@ -102,7 +104,7 @@ class QrItemIn(serializers.Serializer):
 
 class QrRequestIn(serializers.Serializer):
     customer_name = serializers.CharField(max_length=150)
-    customer_phone = serializers.CharField(max_length=30)
+    customer_phone = PhoneField()
     kind = serializers.ChoiceField(choices=["shopping", "assistance"], default="shopping")
     note = serializers.CharField(max_length=500, required=False, allow_blank=True, default="")
     items = QrItemIn(many=True, required=False, default=list)
@@ -156,7 +158,7 @@ class RegisterIn(serializers.Serializer):
     email = serializers.EmailField()
     password = serializers.CharField(trim_whitespace=False, write_only=True)
     full_name = serializers.CharField(max_length=200)
-    phone = serializers.CharField(max_length=30, required=False, allow_blank=True, default="")
+    phone = PhoneField(required=False, allow_blank=True, default="")
     terms_accepted = serializers.BooleanField()
 
     def validate(self, a):
@@ -251,7 +253,7 @@ class ChangeEmailView(TenantContextMixin, APIView):
 # ======================= customer profile =======================
 class ProfileSerializer(serializers.ModelSerializer):
     full_name = serializers.CharField(source="user.full_name", max_length=200)
-    phone = serializers.CharField(source="user.phone", max_length=30, required=False, allow_blank=True)
+    phone = PhoneField(source="user.phone", required=False, allow_blank=True)
     email = serializers.EmailField(source="user.email", read_only=True)
 
     class Meta:

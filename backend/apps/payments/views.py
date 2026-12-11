@@ -30,7 +30,7 @@ def monime_webhook(request, slug=None):
     raw = request.body
     if len(raw) > MAX_WEBHOOK_BYTES:
         return JsonResponse({"error": "too_large"}, status=413)
-    code, outcome = services.handle_webhook(raw, request.headers.get("Monime-Signature", ""))
+    code, outcome = services.handle_webhook(raw, request.headers.get("Monime-Signature", ""), slug)
     return JsonResponse({"received": code == 200, "outcome": outcome}, status=code)
 
 

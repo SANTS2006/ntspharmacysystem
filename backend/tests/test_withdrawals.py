@@ -66,3 +66,26 @@ def test_provider_status_decides_the_outcome_and_failure_releases_funds(env, two
     assert withdrawals.balance("platform")["SLE"]["available"] == 1000  # money is back
     withdrawals.apply_payout(w.pk, {"status": "completed"})  # a finished withdrawal never changes again
     w.refresh_from_db(); assert w.status == "failed"
+
+
+def test_pharmacy_monime_credentials_are_encrypted_isolated_and_never_returned(env, two_pharmacies, monkeypatch):
+    from apps.core.tenant_context import tenant_context
+    from apps.payments.models import PaymentProviderConfig
+    g, b = env["g"], env["b"]
+    url = f"/api/v1/platform/pharmacies/{g.pk}/monime/"
+    r = two_pharmacies.put(url, {"space_id": "spc-green", "access_token": "tok-SECRET-green", "webhook_secret": "whsec-green"}, format="json")
+    assert r.status_code == 200 and r.data["has_token"] and "tok-SECRET-green" not in str(r.data) and not r.data["enabled"]
+    row = PaymentProviderConfig.all_objects.get(tenant=g)
+    assert "tok-SECRET-green" not in row.access_token_enc  # encrypted at rest
+    assert two_pharmacies.put(url, {"enabled": True}, format="json").data["enabled"] is True
+    with tenant_context(g):
+        assert monime.config().space_id == "spc-green" and monime.config().access_token == "tok-SECRET-green"
+    with tenant_context(b):
+        assert monime.config().space_id != "spc-green"  # another pharmacy never sees it
+    with monime.platform_credentials(), tenant_context(g):
+        assert monime.config().space_id != "spc-green"  # subscription money uses the platform's space
+    assert env["admin_g"].get(url).status_code == 403
+    seen = {}
+    monkeypatch.setattr(monime, "_request", lambda *a, **k: seen.setdefault("space", monime.config().space_id) and {})
+    assert two_pharmacies.post(url, {}, format="json").data["verified_at"]
+    assert seen["space"] == "spc-green"

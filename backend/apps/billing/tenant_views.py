@@ -14,7 +14,7 @@ from .models import Invoice, Subscription
 def invoice_out(i: Invoice):
     return {"id": i.pk, "number": i.number, "plan": i.plan.name if i.plan_id else None, "amount": i.amount, "currency": i.currency, "status": i.status,
             "due_date": i.due_date, "paid_at": i.paid_at, "payment_method": i.payment_method, "payment_reference": i.payment_reference,
-            "created_at": i.created_at, "payable_online": i.status == "issued" and monime.ready() and i.currency in monime.CURRENCIES,
+            "created_at": i.created_at, "payable_online": i.status == "issued" and monime.platform_config().ready and i.currency in monime.CURRENCIES,
             "checkout_open": bool(i.checkout_url) and i.status == "issued"}
 
 
@@ -36,7 +36,7 @@ class SubscriptionView(Base):
                                                              "scheduled_plan": sub.scheduled_plan.name if sub.scheduled_plan_id else None, "locked": sub.locked,
                                                              "price": sub.agreed_price if sub.agreed_price is not None else sub.plan.price, "currency": sub.agreed_currency or sub.plan.currency,
                                                              "interval": sub.plan.interval, "status": sub.status, "current_period_end": sub.current_period_end,
-                                                             "features": sub.plan.features},
+                                                             "features": sub.plan.features, "modules": sub.plan.modules},
                          "invoices": [invoice_out(i) for i in self.mine()[:100]]})
 
 
@@ -54,7 +54,8 @@ class RefreshInvoiceView(Base):
         inv = get_object_or_404(self.mine(), pk=pk)
         if inv.status == "issued" and inv.provider_session_id:
             try:
-                services.apply_invoice_session(inv.pk, monime.retrieve_checkout_session(inv.provider_session_id))
+                with monime.platform_credentials():
+                    services.apply_invoice_session(inv.pk, monime.retrieve_checkout_session(inv.provider_session_id))
             except monime.ProviderError:
                 pass
         return Response(invoice_out(self.mine().get(pk=pk)))
@@ -68,7 +69,7 @@ class PlansView(Base):
         t = request.user.tenant
         sub = Subscription.objects.filter(pharmacy=t).first()
         return Response([{"id": p.pk, "name": p.name, "description": p.description, "price": p.price, "currency": p.currency, "interval": p.interval,
-                          "max_branches": p.max_branches, "max_users": p.max_users, "features": p.features, "current": bool(sub and sub.plan_id == p.pk),
+                          "max_branches": p.max_branches, "max_users": p.max_users, "features": p.features, "modules": p.modules, "current": bool(sub and sub.plan_id == p.pk),
                           "blockers": lifecycle._fits(t, p)} for p in Plan.objects.filter(is_active=True, archived_at__isnull=True).order_by("price")])
 
 

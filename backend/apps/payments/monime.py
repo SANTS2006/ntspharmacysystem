@@ -12,6 +12,8 @@ import ssl
 import time
 import urllib.error
 import urllib.request
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from decimal import Decimal
 
@@ -41,8 +43,46 @@ class Cfg:
         return bool(self.space_id and self.access_token)
 
 
-def config() -> Cfg:
+def platform_config() -> Cfg:
     return Cfg(settings.MONIME_SPACE_ID, settings.MONIME_ACCESS_TOKEN, settings.MONIME_WEBHOOK_SECRET)
+
+
+_forced_platform: ContextVar[bool] = ContextVar("monime_forced_platform", default=False)
+
+
+@contextmanager
+def platform_credentials():
+    """Inside this block every call uses the PLATFORM's own Monime space (subscription money), never a pharmacy's."""
+    token = _forced_platform.set(True)
+    try:
+        yield
+    finally:
+        _forced_platform.reset(token)
+
+
+def tenant_config(tenant) -> Cfg | None:
+    """The pharmacy's own Monime space, decrypted only here, in memory. None when it has not connected one."""
+    from .crypto import decrypt
+    from .models import PaymentProviderConfig
+    row = PaymentProviderConfig.all_objects.filter(tenant=tenant, provider="monime", enabled=True).first()
+    if row is None or not (row.space_id and row.access_token_enc):
+        return None
+    return Cfg(row.space_id, decrypt(row.access_token_enc), decrypt(row.webhook_secret_enc))
+
+
+def config() -> Cfg:
+    """A pharmacy's business payments use that pharmacy's own space. Without one they fall back to the platform's, unless
+    MONIME_TENANT_FALLBACK is false, which keeps the two completely apart."""
+    if not _forced_platform.get():
+        from apps.core.tenant_context import get_current_tenant
+        tenant = get_current_tenant()
+        if tenant is not None:
+            own = tenant_config(tenant)
+            if own is not None:
+                return own
+            if not getattr(settings, "MONIME_TENANT_FALLBACK", True):
+                return Cfg("", "", "")
+    return platform_config()
 
 
 def ready() -> bool:

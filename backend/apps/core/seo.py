@@ -22,7 +22,7 @@ SITE_PAGES = {"": "Online pharmacy", "about": "About us", "contact": "Contact us
 LEGAL = "privacy|terms|payment-refund|data-protection|security|cookies"
 SYSTEM_ROUTES = re.compile(
     rf"^(?:|features|solutions|pricing|about|faq|contact|support|legal/(?:{LEGAL})|reset-password|accept-invitation|change-password|dashboard"
-    r"|platform/(?:login|forgot-password)|platform(?:/(?:dashboard|pharmacies(?:/\d+)?|billing|audit|backups|website|website-contact|settings|notifications(?:/\d+)?))?)$")
+    r"|platform/(?:login|forgot-password)|platform(?:/(?:dashboard|pharmacies(?:/\d+)?|billing|data|staff|audit|backups|website|website-contact|settings|notifications(?:/\d+)?))?)$")
 # Mirrors frontend/src/App.tsx: add new pharmacy pages here too, or they are served with status 404.
 PHARMACY_ROUTES = re.compile(
     r"^(?:|about|contact|products|checkout|services|institutional|feedback|orders(?:/\d+)?|menu/[^/]+|login|register|verify|forgot-password"

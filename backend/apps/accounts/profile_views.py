@@ -10,6 +10,8 @@ from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
 from django.utils import timezone
 from rest_framework import serializers
+
+from apps.core.phone import PhoneField
 from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.response import Response
 from rest_framework.throttling import ScopedRateThrottle
@@ -30,7 +32,7 @@ AVATAR_TYPES = (".png", ".jpg", ".jpeg", ".webp")
 
 class ProfileIn(serializers.Serializer):
     full_name = serializers.CharField(max_length=200, required=False)
-    phone = serializers.CharField(max_length=30, required=False, allow_blank=True)
+    phone = PhoneField(required=False, allow_blank=True)
 
 
 class SettingsBase(TenantContextMixin, APIView):

@@ -93,9 +93,9 @@ def test_google_sign_in_only_for_existing_platform_admins(env, settings):
 def test_platform_can_edit_every_registration_field_later(env):
     g = env["g"]
     r = root().patch(f"/api/v1/platform/pharmacies/{g.pk}/", {"registration_number": "REG-9", "license_number": "LIC-9", "region": "West", "city": "Freetown",
-                                                          "description": "Later", "admin_full_name": "New Boss", "admin_email": "boss@green.test", "admin_phone": "076"}, format="json")
+                                                          "description": "Later", "admin_full_name": "New Boss", "admin_email": "boss@green.test", "admin_phone": "076123456"}, format="json")
     assert r.status_code == 200, r.data
     admin = User.objects.get(tenant=g, role__code="pharmacy_admin")
-    assert (admin.full_name, admin.email, admin.phone) == ("New Boss", "boss@green.test", "076") and r.data["license_number"] == "LIC-9"
+    assert (admin.full_name, admin.email, admin.phone) == ("New Boss", "boss@green.test", "+23276123456") and r.data["license_number"] == "LIC-9"
     assert env["admin"].get("/api/v1/auth/me/").status_code == 401  # the old session ended with the email change
     assert env["admin_b"].patch(f"/api/v1/platform/pharmacies/{g.pk}/", {"city": "x"}, format="json").status_code == 403

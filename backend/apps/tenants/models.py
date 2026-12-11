@@ -56,6 +56,7 @@ class Pharmacy(TimeStampedModel):
         return self.name
 
     deleted_at = models.DateTimeField(null=True, blank=True)
+    purged_at = models.DateTimeField(null=True, blank=True)  # business data permanently erased
 
     @property
     def is_active_tenant(self) -> bool:
@@ -117,3 +118,21 @@ class Branch(TenantOwnedModel):
 
     def __str__(self):
         return f"{self.name} ({self.code})"
+
+
+class RecordChange(models.Model):
+    """Every edit, removal and restoration a platform administrator makes to a pharmacy's records. Rows are only ever added."""
+    module = models.CharField(max_length=20, db_index=True)
+    record_id = models.PositiveIntegerField()
+    label = models.CharField(max_length=200)
+    tenant = models.ForeignKey(Pharmacy, on_delete=models.CASCADE, related_name="+")
+    action = models.CharField(max_length=10)  # edit | delete | restore
+    before = models.JSONField(default=dict)
+    after = models.JSONField(default=dict)
+    reason = models.CharField(max_length=255)
+    actor = models.ForeignKey("accounts.User", null=True, on_delete=models.SET_NULL, related_name="+")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at", "-id"]
+        indexes = [models.Index(fields=["module", "record_id"])]

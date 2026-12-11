@@ -6,6 +6,7 @@ from rest_framework.generics import GenericAPIView, ListAPIView, ListCreateAPIVi
 from rest_framework.response import Response
 
 from apps.audit import services as audit
+from apps.core.phone import PhoneField
 from apps.billing import entitlements
 from apps.core.views import TenantContextMixin
 from apps.core.links import site_url
@@ -40,6 +41,7 @@ class TenantRoleField(serializers.SlugRelatedField):
 
 
 class StaffSerializer(serializers.ModelSerializer):
+    phone = PhoneField(required=False, allow_blank=True)
     role = TenantRoleField(slug_field="code", required=False)
     role_name = serializers.CharField(source="role.name", read_only=True)
     branch_name = serializers.CharField(source="branch.name", read_only=True, default=None)

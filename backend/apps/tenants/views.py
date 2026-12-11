@@ -1,4 +1,6 @@
 from rest_framework import serializers, status
+
+from apps.core.phone import PhoneField
 from rest_framework.generics import ListCreateAPIView, RetrieveUpdateAPIView
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -32,7 +34,7 @@ class PharmacySerializer(serializers.ModelSerializer):
 class PharmacyRegistrationSerializer(PharmacySerializer):
     admin_full_name = serializers.CharField(max_length=200)
     admin_email = serializers.EmailField()
-    admin_phone = serializers.CharField(max_length=30, required=False, allow_blank=True)
+    admin_phone = PhoneField(required=False, allow_blank=True)
     use_invitation = serializers.BooleanField(default=False)
     plan = serializers.PrimaryKeyRelatedField(queryset=__import__("apps.billing.models", fromlist=["Plan"]).Plan.objects.filter(is_active=True, archived_at__isnull=True), required=False, allow_null=True)
 
@@ -42,6 +44,7 @@ class PharmacyRegistrationSerializer(PharmacySerializer):
 
 class PharmacyListCreateView(ListCreateAPIView):
     permission_classes = [IsPlatformAdmin]
+    platform_permissions = {"GET": "companies.view", "POST": "companies.edit"}
     queryset = Pharmacy.objects.all()
 
     def get_queryset(self):  # deleted companies live in their own list
@@ -67,12 +70,13 @@ class PharmacyListCreateView(ListCreateAPIView):
 class AdministratorEdit(serializers.Serializer):
     admin_full_name = serializers.CharField(max_length=200, required=False)
     admin_email = serializers.EmailField(required=False)
-    admin_phone = serializers.CharField(max_length=30, required=False, allow_blank=True)
+    admin_phone = PhoneField(required=False, allow_blank=True)
     use_invitation = serializers.BooleanField(required=False, default=False)
 
 
 class PharmacyDetailView(RetrieveUpdateAPIView):
     permission_classes = [IsPlatformAdmin]
+    platform_permissions = {"GET": "companies.view", "PATCH": "companies.edit"}
     queryset = Pharmacy.objects.all()
     serializer_class = PharmacySerializer
     http_method_names = ["get", "patch", "head", "options"]
@@ -101,11 +105,24 @@ class PharmacyStatusView(APIView):
 
 
 class SuspendView(PharmacyStatusView):
+    platform_permission = "companies.suspend"
     target_status = Pharmacy.Status.SUSPENDED
 
 
 class ActivateView(PharmacyStatusView):
+    platform_permission = "companies.activate"
     target_status = Pharmacy.Status.ACTIVE
+
+
+class PurgeView(APIView):
+    """Permanent deletion: super administrators only, after the waiting period, with the company's address name typed to confirm."""
+    permission_classes = [IsPlatformAdmin]
+    platform_permission = "records.permanent_delete"
+
+    def post(self, request, pk):
+        from . import purge
+        p = get_object_or_404(Pharmacy, pk=pk)
+        return Response(purge.purge(p, actor=request.user, reason=str(request.data.get("reason", "")), confirm=str(request.data.get("confirm", "")), request=request))
 
 
 # ---------------- platform dashboard ----------------
@@ -125,6 +142,7 @@ from .models import Branch  # noqa: E402
 
 class PlatformDashboardView(APIView):
     permission_classes = [IsPlatformAdmin]
+    platform_permission = "analytics.view"
 
     def get(self, request):
         from django.db import connection
@@ -162,6 +180,7 @@ class PlatformDashboardView(APIView):
 class PharmacyDetailExtrasView(APIView):
     """Admins, branches and subscription for one pharmacy (platform view)."""
     permission_classes = [IsPlatformAdmin]
+    platform_permission = "companies.view"
 
     def get(self, request, pk):
         pharmacy = get_object_or_404(Pharmacy, pk=pk)
@@ -178,10 +197,12 @@ class PharmacyDetailExtrasView(APIView):
 
 
 class DeleteView(PharmacyStatusView):
+    platform_permission = "companies.delete"
     target_status = Pharmacy.Status.DELETED
 
 
 class RestoreView(PharmacyStatusView):
+    platform_permission = "companies.restore"
     """Only a deleted company can be restored; it returns active (an unpaid subscription still keeps it locked)."""
     target_status = Pharmacy.Status.ACTIVE
 
@@ -194,6 +215,7 @@ class RestoreView(PharmacyStatusView):
 
 class StatusHistoryView(APIView):
     permission_classes = [IsPlatformAdmin]
+    platform_permission = "companies.view"
 
     def get(self, request, pk):
         p = get_object_or_404(Pharmacy, pk=pk)

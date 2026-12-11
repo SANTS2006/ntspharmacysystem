@@ -1,4 +1,5 @@
 /** Administration: branches, staff, roles and the pharmacy's own settings. Buttons appear only for people who may use them. */
+import { PhoneInput } from "../../components/ui/PhoneInput";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Building2, Check, ImageUp, Pencil, Plus, Power, QrCode, ShieldCheck, Users } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -179,7 +180,7 @@ export function SettingsPage() {
       <div className="grid gap-5 xl:grid-cols-[1fr_22rem]">
         <div className="space-y-5">
           <section className="card p-6"><h2 className="section-title">Contact and location</h2><div className="mt-4 grid gap-4 sm:grid-cols-2">
-            {text("contact_email", "Contact email", "email")}{text("contact_phone", "Contact phone", "tel")}{text("address", "Pharmacy address")}{text("city", "City")}{text("region", "Region")}
+            {text("contact_email", "Contact email", "email")}<div className="field-label"><span>Contact phone</span><PhoneInput value={form.contact_phone ?? ""} onChange={(v) => setForm({ ...form, contact_phone: v })} /></div>{text("address", "Pharmacy address")}{text("city", "City")}{text("region", "Region")}
             <label className="field-label sm:col-span-2">Description<textarea rows={4} className="mt-1.5 w-full" placeholder={placeholderFor("Pharmacy description")} value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} /></label>
           </div></section>
           <section className="card p-6"><h2 className="section-title">Brand colours</h2><div className="mt-4 grid gap-4 lg:grid-cols-2">

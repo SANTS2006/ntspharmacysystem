@@ -6,7 +6,7 @@ import { day, money } from "../../lib/format";
 
 export interface Plan {
   id: number; name: string; code: string; description: string; price: string; annual_price: string | null; currency: string; interval: string;
-  max_branches: number; max_users: number; trial_days: number; features: string[]; status: string; subscribers: number;
+  max_branches: number; max_users: number; trial_days: number; modules?: string[]; features: string[]; status: string; subscribers: number;
 }
 interface Detail extends Plan {
   impact: { active_subscribers: number; historical_subscriptions: number; invoices: number; paid_invoices: number };
@@ -20,6 +20,7 @@ interface Preview {
 }
 
 const BASE = "/platform/billing/plans/";
+const MODULE_OPTIONS: [string, string][] = [["medicines", "Medicines and products"], ["inventory", "Inventory and stock"], ["procurement", "Suppliers and purchases"], ["prescriptions", "Prescriptions"], ["sales", "Sales, point of sale and returns"], ["accounting", "Accounting and expenses"], ["hr", "Staff management and payroll"], ["reports", "Reports and analytics"], ["audit", "Audit logs"], ["delivery", "Deliveries"], ["engagement", "Customer engagement"], ["customers", "Customer management"]];
 const splitList = (s: string | undefined) => (s ?? "").split(",").map((x) => x.trim()).filter(Boolean);
 
 export function planFields(p?: Plan) {
@@ -33,10 +34,11 @@ export function planFields(p?: Plan) {
     { name: "max_branches", label: "Maximum branches", type: "number" as const, min: 1, step: "1", defaultValue: p?.max_branches ?? 1 },
     { name: "max_users", label: "Maximum users (including administrators)", type: "number" as const, min: 1, step: "1", defaultValue: p?.max_users ?? 10 },
     { name: "trial_days", label: "Free trial days", type: "number" as const, min: 0, max: 90, step: "1", defaultValue: p?.trial_days ?? 14 },
+    { name: "modules", label: "Included modules (none ticked = everything)", type: "checklist" as const, required: false, defaultValue: p?.modules?.join(",") ?? "", options: MODULE_OPTIONS },
     { name: "features", label: "Features (comma separated)", required: false, wide: true, defaultValue: p?.features.join(", ") ?? "" },
   ];
 }
-export const planBody = (v: Record<string, string>) => ({ ...v, features: splitList(v.features), annual_price: v.annual_price === "" ? null : v.annual_price });
+export const planBody = (v: Record<string, string>) => ({ ...v, features: splitList(v.features), modules: splitList(v.modules), annual_price: v.annual_price === "" ? null : v.annual_price });
 
 export default function PlanManager({ plans, loading }: { plans?: Plan[]; loading: boolean }) {
   const confirm = useConfirm(); const prompt = usePrompt(); const toast = useToast(); const qc = useQueryClient();

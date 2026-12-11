@@ -6,14 +6,15 @@ from apps.core.models import TenantOwnedModel, TimeStampedModel
 
 
 class PaymentProviderConfig(TenantOwnedModel):
-    """NO LONGER USED: mobile money is configured only through the environment. Kept so existing rows are not destroyed.
-
-    Per-pharmacy provider credentials (funds must land in the PHARMACY's account). Secrets are encrypted at rest and never returned by any API."""
+    """A pharmacy's own Monime space, so its customers' money lands in its own account. Secrets are encrypted at rest and never returned by any API.
+    Set by the platform administrator. The platform's subscription space stays in the environment and is never stored here."""
     provider = models.CharField(max_length=20, default="monime")
     enabled = models.BooleanField(default=False)
     space_id = models.CharField(max_length=100, blank=True)
     access_token_enc = models.TextField(blank=True)
     webhook_secret_enc = models.TextField(blank=True)
+    verified_at = models.DateTimeField(null=True, blank=True)
+    last_error = models.CharField(max_length=200, blank=True)
 
     class Meta(TenantOwnedModel.Meta):
         constraints = [models.UniqueConstraint(fields=["tenant", "provider"], name="uniq_provider_config")]

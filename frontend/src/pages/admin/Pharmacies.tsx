@@ -98,7 +98,7 @@ export default function Pharmacies() {
     <div className="space-y-5">
       <PageHeader title="Pharmacies" subtitle="Register and manage pharmacy tenants." actions={<button className="btn btn-primary" onClick={() => setSp({ new: "1" })}><Plus size={16} aria-hidden />Register pharmacy</button>} />
       <ServerTable<Pharmacy> queryKey={["pharmacies"]} path="/platform/pharmacies/" rowKey={(p) => p.id} search="Enter your pharmacy search" empty="No pharmacies found." onRowClick={(p) => nav(`/platform/pharmacies/${p.id}`)}
-        filters={[{ name: "status", label: "All statuses", options: [["active", "Active"], ["suspended", "Suspended"]] }]}
+        filters={[{ name: "status", label: "All statuses", options: [["active", "Active"], ["suspended", "Suspended"], ["deleted", "Deleted"]] }]}
         columns={[
           { key: "name", header: "Pharmacy", render: (p) => <span className="flex items-center gap-3">{p.logo ? <img src={p.logo} alt="" className="h-10 w-10 rounded-xl border border-line bg-[#fff] object-contain p-1" /> : <span className="grid h-10 w-10 place-items-center rounded-xl font-bold" style={{ background: p.primary_color, color: readableOn(p.primary_color) }}>{p.name[0]}</span>}<Link className="font-bold" to={`/platform/pharmacies/${p.id}`}>{p.name}</Link></span> },
           { key: "slug", header: "Website", render: (p) => <a className="text-primary" href={`/${p.slug}`} target="_blank" rel="noopener noreferrer">/{p.slug}</a> },

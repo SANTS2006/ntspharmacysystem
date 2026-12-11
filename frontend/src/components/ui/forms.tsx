@@ -2,6 +2,7 @@
 import { Eye, EyeOff, LocateFixed, ScanBarcode } from "lucide-react";
 import { forwardRef, useId, useState, type InputHTMLAttributes, type ReactNode } from "react";
 import { BarcodeScanner } from "../BarcodeScanner";
+import { PhoneInput } from "./PhoneInput";
 
 export interface FieldDef {
   name: string; label: string;
@@ -117,6 +118,7 @@ export function FormFields({ fields, values, set, setFile, errors = {} }: { fiel
               {error ? <span role="alert" className="mt-1 block text-xs text-danger">{error}</span> : f.hint && <span className="mt-1 block text-xs text-muted">{f.hint}</span>}
             </fieldset>);
         }
+        if (f.type === "tel") return <div key={f.name} className={`field-label ${wide ? "sm:col-span-2" : ""}`}><span>{f.label}{required && <span aria-hidden className="text-danger"> *</span>}</span><PhoneInput value={values[f.name] ?? ""} onChange={(v) => set(f.name, v)} required={required} ariaLabel={f.label} placeholder={f.placeholder ?? "Enter your phone number"} />{error && <p role="alert" className="mt-1 text-xs text-danger">{error}</p>}</div>;
         if (f.type === "checkbox") {
           return <label key={f.name} className="flex items-start gap-2.5 text-sm sm:col-span-2"><input type="checkbox" className="mt-0.5" checked={values[f.name] === "true"} onChange={(e) => set(f.name, e.target.checked ? "true" : "")} /><span>{f.label}{f.hint && <span className="block text-xs text-muted">{f.hint}</span>}</span></label>;
         }

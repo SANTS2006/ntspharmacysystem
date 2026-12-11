@@ -106,8 +106,9 @@ def submit(w_id: int) -> Withdrawal:
             w.save(update_fields=["detail", "updated_at"])
             return w
         try:
-            res = monime.create_payout(key=monime.idempotency_key("wd", w.reference), amount_minor=monime.to_minor(w.amount), currency=w.currency,
-                                       destination=w.destination, reference=w.reference)
+            with monime.platform_credentials():
+                res = monime.create_payout(key=monime.idempotency_key("wd", w.reference), amount_minor=monime.to_minor(w.amount), currency=w.currency,
+                                           destination=w.destination, reference=w.reference)
         except monime.ProviderError as e:
             w.status, w.detail = W.FAILED, str(e.detail)[:300]
         else:
@@ -129,6 +130,13 @@ def apply_payout(w_id: int, payout: dict) -> Withdrawal:
         w.save()
         if w.status in (W.COMPLETED, W.FAILED):
             audit.record(f"withdrawal.{w.status}", actor=None, tenant=w.tenant, target=w, owner=w.owner, amount=str(w.amount))
+            from apps.notifications import inapp
+            ok = w.status == W.COMPLETED
+            title, body = (f"Withdrawal {w.reference} completed", f"{w.currency} {w.amount} was sent.") if ok else (f"Withdrawal {w.reference} failed", f"{w.detail or 'The provider could not complete it'}. The money is available again.")
+            if w.owner == "tenant":
+                inapp.push_staff(w.tenant_id, "accounting.manage", None, kind="billing", level="success" if ok else "error", title=title, body=body, link="/funds")
+            else:
+                inapp.push(inapp.platform_admins(), kind="billing", level="success" if ok else "error", title=title, body=body, link="/billing")
         return w
 
 
@@ -136,7 +144,9 @@ def reconcile() -> int:
     n = 0
     for w in Withdrawal.objects.filter(status=W.PROCESSING).exclude(provider_payout_id=""):
         try:
-            apply_payout(w.pk, monime.retrieve_payout(w.provider_payout_id))
+            with monime.platform_credentials():
+                payout = monime.retrieve_payout(w.provider_payout_id)
+            apply_payout(w.pk, payout)
             n += 1
         except monime.ProviderError:
             continue

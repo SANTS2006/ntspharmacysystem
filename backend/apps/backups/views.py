@@ -26,6 +26,7 @@ def req_out(r: RestoreRequest):
 
 class BackupsView(APIView):
     permission_classes = [IsPlatformAdmin]
+    platform_permission = "backups.manage"
 
     def get(self, request):
         pg = PageNumberPagination()
@@ -38,6 +39,7 @@ class BackupsView(APIView):
 
 class BackupHealthView(APIView):
     permission_classes = [IsPlatformAdmin]
+    platform_permission = "backups.manage"
 
     def get(self, request):
         return Response(services.health())
@@ -45,6 +47,7 @@ class BackupHealthView(APIView):
 
 class BackupVerifyView(APIView):
     permission_classes = [IsPlatformAdmin]
+    platform_permission = "backups.manage"
 
     def post(self, request, pk):
         get_object_or_404(BackupRecord, pk=pk)
@@ -54,6 +57,7 @@ class BackupVerifyView(APIView):
 class BackupDownloadView(APIView):
     """The ENCRYPTED object, proxied through the server (no storage URL is ever revealed). Useless without BACKUP_ENCRYPTION_KEY, which is never available here."""
     permission_classes = [IsPlatformAdmin]
+    platform_permission = "backups.manage"
 
     def get(self, request, pk):
         rec = get_object_or_404(BackupRecord, pk=pk)
@@ -68,6 +72,7 @@ class BackupDownloadView(APIView):
 
 class RestoresView(APIView):
     permission_classes = [IsPlatformAdmin]
+    platform_permission = "backups.manage"
 
     def get(self, request):
         for r in RestoreRequest.objects.filter(status__in=["pending", "approved"]):
@@ -81,6 +86,7 @@ class RestoresView(APIView):
 
 class RestoreApproveView(APIView):
     permission_classes = [IsPlatformAdmin]
+    platform_permission = "backups.manage"
     approve = True
 
     def post(self, request, pk):
@@ -94,6 +100,7 @@ class RestoreRejectView(RestoreApproveView):
 
 class RestoreExecuteView(APIView):
     permission_classes = [IsPlatformAdmin]
+    platform_permission = "backups.manage"
 
     def post(self, request, pk):
         get_object_or_404(RestoreRequest, pk=pk)

@@ -170,7 +170,7 @@ def mark_overdue(today=None) -> int:
 
 
 def run_all() -> dict:
-    return {"trials_expired": expire_trials(), "renewals_invoiced": issue_renewals(), "marked_overdue": mark_overdue()}
+    return {"trials_expired": expire_trials(), "renewals_invoiced": issue_renewals(), "marked_overdue": mark_overdue(), "reminders": send_reminders()}
 
 
 def _fits(tenant, plan: Plan) -> list[str]:
@@ -219,3 +219,25 @@ def change_plan(sub: Subscription, new: Plan, *, actor, request=None) -> dict:
     if sub.status != S.TRIAL:
         issue_period_invoice(sub, kind="initial", start=today)
     return {"mode": "switched"}
+
+
+def send_reminders(now=None) -> int:
+    """Heads-up messages, each sent once: trial ending within 3 days, renewal due within 7 days."""
+    now = now or timezone.now()
+    n = 0
+    for s in Subscription.objects.filter(status=S.TRIAL, trial_ends_at__gt=now, trial_ends_at__lte=now + timedelta(days=3)).select_related("pharmacy"):
+        marker = s.trial_ends_at.date()
+        if s.last_reminder_for == marker:
+            continue
+        Subscription.objects.filter(pk=s.pk).update(last_reminder_for=marker)
+        inapp.push_staff(s.pharmacy_id, "settings.manage", None, kind="billing", level="warning", title="Your free trial is ending soon",
+                         body=f"It ends on {s.trial_ends_at:%d %b %Y}. Pay before then to keep working without a break.", link="/subscription")
+        n += 1
+    for s in Subscription.objects.filter(status=S.ACTIVE, current_period_end__gte=now.date(), current_period_end__lte=now.date() + timedelta(days=REMINDER_DAYS)).select_related("pharmacy"):
+        if s.last_reminder_for == s.current_period_end:
+            continue
+        Subscription.objects.filter(pk=s.pk).update(last_reminder_for=s.current_period_end)
+        inapp.push_staff(s.pharmacy_id, "settings.manage", None, kind="billing", level="info", title="Subscription renewal coming up",
+                         body=f"Your plan renews on {s.current_period_end:%d %b %Y}.", link="/subscription")
+        n += 1
+    return n

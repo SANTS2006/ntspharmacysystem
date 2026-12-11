@@ -6,6 +6,7 @@ import { ChartCard, DonutChart, RankBars, TrendChart, itemsTable, type Item } fr
 import { DataTable, ErrorState, Loading, StatCard, StatusBadge, errorMessage } from "../../components/ui";
 import { api } from "../../lib/api";
 import { useAuth } from "../../lib/auth";
+import PlatformBilling from "./PlatformBilling";
 import { dateTime, money } from "../../lib/format";
 
 interface Dash {
@@ -41,6 +42,7 @@ export default function DashboardAdmin() {
         </div>
         <div className="mt-6 flex flex-wrap gap-2"><Link to="/platform/pharmacies?new=1" className="btn btn-primary"><Plus size={16} aria-hidden />Register pharmacy</Link><Link to="/platform/billing" className="btn glass text-white"><Wallet size={16} aria-hidden />Billing</Link><Link to="/platform/backups" className="btn glass text-white"><ShieldCheck size={16} aria-hidden />Backups</Link></div>
       </section>
+      <PlatformBilling days={days} />
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard label="Pharmacies" value={d.pharmacies.total} icon={Store} to="/platform/pharmacies" />
         <StatCard label="Active" value={d.pharmacies.active} icon={CircleCheck} />

@@ -2,6 +2,8 @@ from django.http import FileResponse
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework import serializers
+
+from apps.core.phone import PhoneField
 from rest_framework.exceptions import PermissionDenied
 from rest_framework.pagination import PageNumberPagination
 from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
@@ -58,7 +60,7 @@ class ProfileIn(serializers.Serializer):
     department = serializers.CharField(max_length=100, required=False, allow_blank=True)
     address = serializers.CharField(max_length=255, required=False, allow_blank=True)
     emergency_contact_name = serializers.CharField(max_length=150, required=False, allow_blank=True)
-    emergency_contact_phone = serializers.CharField(max_length=30, required=False, allow_blank=True)
+    emergency_contact_phone = PhoneField(required=False, allow_blank=True)
 
 
 class StaffListView(Base, APIView):

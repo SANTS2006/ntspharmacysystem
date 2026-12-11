@@ -1,9 +1,11 @@
 from django.urls import path
 
+from . import monime_config_views as mc
 from . import views as v
 from . import withdrawal_views as wv
 
 urlpatterns = [
+    path("platform/pharmacies/<int:pk>/monime/", mc.PharmacyMonimeView.as_view()),
     path("platform/withdrawals/", wv.PlatformWithdrawalsView.as_view()),
     path("withdrawals/", wv.TenantWithdrawalsView.as_view()),
     path("webhooks/monime/", v.monime_webhook),

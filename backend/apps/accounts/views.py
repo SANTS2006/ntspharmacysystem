@@ -37,7 +37,7 @@ class UserSerializer(serializers.ModelSerializer):
         model = User
         fields = ["id", "email", "full_name", "phone", "role", "permissions", "tenant_slug", "branch",
                   "is_platform_admin", "email_verified", "must_change_password",
-                  "avatar", "role_name", "branch_name", "pharmacy_name", "has_password", "date_joined", "roles"]
+                  "avatar", "role_name", "branch_name", "pharmacy_name", "has_password", "date_joined", "roles", "platform_role"]
 
     def get_roles(self, user):  # what the person can switch to
         return [{"code": r.code, "name": r.name} for r in user.held_roles()] if user.tenant_id else []
@@ -49,7 +49,16 @@ class UserSerializer(serializers.ModelSerializer):
         return user.has_usable_password()
 
     def get_permissions(self, user):  # UI hint only; the backend re-checks every request
-        return sorted(user.role.permissions) if user.role_id else []
+        if user.is_platform_admin:
+            from .platform_roles import permissions_for
+            return sorted(permissions_for(user.platform_role))
+        perms = sorted(user.role.permissions) if user.role_id else []
+        if user.tenant_id and perms:  # modules the plan leaves out disappear from the app (the API refuses them too)
+            from apps.billing import entitlements
+            plan = entitlements.plan_of(user.tenant)
+            if plan and plan.modules:
+                perms = [x for x in perms if (entitlements.module_of(x) or "core") in (*plan.modules, "core")]
+        return perms
 
 
 class LoginSerializer(serializers.Serializer):

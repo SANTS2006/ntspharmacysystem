@@ -39,6 +39,7 @@ class PlanListCreateView(ListCreateAPIView):
 
 class InvoiceListView(ListAPIView):
     permission_classes = [IsPlatformAdmin]
+    platform_permission = "finance.view"
     queryset = Invoice.objects.select_related("pharmacy").all()
     serializer_class = InvoiceSerializer
     filterset_fields = ["status", "pharmacy"]
@@ -48,6 +49,7 @@ class InvoiceListView(ListAPIView):
 
 class IssueInvoiceView(APIView):
     permission_classes = [IsPlatformAdmin]
+    platform_permission = "finance.correct"
 
     def post(self, request):
         pharmacy = get_object_or_404(Pharmacy, pk=request.data.get("pharmacy"))
@@ -58,6 +60,7 @@ class IssueInvoiceView(APIView):
 
 class InvoiceActionView(APIView):
     permission_classes = [IsPlatformAdmin]
+    platform_permission = "finance.correct"
     action = ""
 
     def post(self, request, pk):
@@ -91,6 +94,7 @@ class VoidView(InvoiceActionView):
 
 class RevenueSummaryView(APIView):
     permission_classes = [IsPlatformAdmin]
+    platform_permission = "finance.view"
 
     def get(self, request):
         s = lambda **f: Invoice.objects.filter(**f).aggregate(t=Sum("amount"))["t"] or 0  # noqa: E731

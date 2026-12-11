@@ -51,7 +51,7 @@ def stock(e, med, qty=100, batch="B1", days=200, branch=None):
 
 
 def mk_patient(c, **kw):
-    r = c.post("/api/v1/patients/", {"full_name": "Jane Doe", "phone": "077", **kw}, format="json")
+    r = c.post("/api/v1/patients/", {"full_name": "Jane Doe", "phone": "077123456", **kw}, format="json")
     assert r.status_code == 201, r.data
     return r.data["id"]
 

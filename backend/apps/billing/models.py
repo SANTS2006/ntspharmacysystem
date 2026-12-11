@@ -18,6 +18,7 @@ class Plan(TimeStampedModel):
     description = models.CharField(max_length=300, blank=True)
     annual_price = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)  # optional yearly price
     trial_days = models.PositiveSmallIntegerField(default=14)
+    modules = models.JSONField(default=list, blank=True)  # included modules; empty = all
     archived_at = models.DateTimeField(null=True, blank=True)  # archived plans stay readable but can never be chosen
 
     class Meta:

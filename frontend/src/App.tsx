@@ -26,6 +26,8 @@ const DashboardAdmin = lazy(() => import("./pages/admin/DashboardAdmin"));
 const Pharmacies = lazy(() => import("./pages/admin/Pharmacies"));
 const PharmacyDetail = lazy(() => import("./pages/admin/PharmacyDetail"));
 const Billing = lazy(() => import("./pages/admin/Billing"));
+const PlatformStaff = lazy(() => import("./pages/admin/PlatformStaff"));
+const DataManagement = lazy(() => import("./pages/admin/DataManagement"));
 const AuditLog = lazy(() => import("./pages/admin/AuditLog"));
 const Backups = lazy(() => import("./pages/admin/Backups"));
 
@@ -175,6 +177,8 @@ export default function App() {
           <Route path="pharmacies" element={<Pharmacies />} />
           <Route path="pharmacies/:id" element={<PharmacyDetail />} />
           <Route path="billing" element={<Billing />} />
+          <Route path="data" element={<DataManagement />} />
+          <Route path="staff" element={<PlatformStaff />} />
           <Route path="audit" element={<AuditLog />} />
           <Route path="backups" element={<Backups />} />
           <Route path="website" element={<WebsiteBuilder />} />

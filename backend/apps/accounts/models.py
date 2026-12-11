@@ -57,6 +57,7 @@ class User(AbstractBaseUser, PermissionsMixin):
     phone = models.CharField(max_length=30, blank=True)
     avatar = models.ImageField(upload_to="avatars/", blank=True)
     is_platform_admin = models.BooleanField(default=False)
+    platform_role = models.CharField(max_length=20, default="super_admin")  # only meaningful for platform staff
     is_staff = models.BooleanField(default=False)  # Django admin access only
     is_active = models.BooleanField(default=True)
     email_verified = models.BooleanField(default=False)
@@ -68,6 +69,10 @@ class User(AbstractBaseUser, PermissionsMixin):
     locked_until = models.DateTimeField(null=True, blank=True)
     created_by = models.ForeignKey("self", null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
     date_joined = models.DateTimeField(default=timezone.now)
+
+    def has_platform_perm(self, code: str) -> bool:
+        from .platform_roles import permissions_for
+        return self.is_platform_admin and code in permissions_for(self.platform_role)
 
     USERNAME_FIELD = "email"
     REQUIRED_FIELDS = ["full_name"]

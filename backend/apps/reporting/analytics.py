@@ -259,3 +259,48 @@ def platform(days: int) -> dict:
         "emails": _counts(EmailLog.objects.filter(created_at__date__gte=start)),
         "last_backup": None if not last_backup else {"number": last_backup.number, "created_at": last_backup.started_at, "verification": last_backup.verification},
     }
+
+
+def platform_billing(days: int) -> dict:
+    """Subscription and money figures for the platform dashboard. Platform subscription revenue only: pharmacies' own sales are never added in."""
+    from datetime import timedelta as td
+    from apps.accounts.models import User as U
+    from apps.billing import entitlements
+    from apps.billing.models import Invoice, Subscription
+    from apps.payments.models import Withdrawal
+    from apps.tenants.models import Pharmacy
+    today = timezone.localdate()
+    start = today - td(days=days - 1)
+    live = Subscription.objects.select_related("plan", "pharmacy")
+    mrr: dict = {}
+    for s in live.filter(status="active"):
+        cur = s.agreed_currency or s.plan.currency
+        price = s.agreed_price if s.agreed_price is not None else s.plan.price
+        mrr[cur] = mrr.get(cur, 0) + (price / 12 if s.plan.interval == "yearly" else price)
+    by_status = {r["status"]: r["n"] for r in Subscription.objects.values("status").annotate(n=Count("id"))}
+    trials_started = Subscription.objects.filter(trial_started_at__isnull=False).count()
+    converted = Subscription.objects.filter(trial_started_at__isnull=False, status__in=["active", "past_due"]).count()
+    paid = Invoice.objects.filter(status__in=["paid", "refunded"])
+    near = []
+    for s in live.filter(status__in=["trial", "active"]):
+        u = entitlements.usage(s.pharmacy)
+        for key, limit in (("branches", s.plan.max_branches), ("users", s.plan.max_users)):
+            if limit and u[key] / limit >= 0.8:
+                near.append({"pharmacy": s.pharmacy.name, "resource": key, "used": u[key], "limit": limit})
+    by_plan = [{"label": r["plan__name"] or "—", "subscribers": r["n"]} for r in Subscription.objects.filter(status__in=["trial", "active", "past_due"]).values("plan__name").annotate(n=Count("id")).order_by("-n")]
+    revenue_by_plan = [{"label": r["plan__name"] or "—", "value": r["t"] or 0} for r in paid.values("plan__name").annotate(t=Sum("amount")).order_by("-t")]
+    return {
+        "companies": {"total": Pharmacy.objects.exclude(status="deleted").count(), "active": Pharmacy.objects.filter(status="active").count(),
+                      "suspended": Pharmacy.objects.filter(status="suspended").count(), "deleted": Pharmacy.objects.filter(status="deleted").count()},
+        "subscriptions": {"by_status": by_status, "trialing": by_status.get("trial", 0), "trial_conversion_percent": round(100 * converted / trials_started, 1) if trials_started else None},
+        "recurring_revenue": {"monthly": {k: round(float(v), 2) for k, v in mrr.items()}, "annual": {k: round(float(v) * 12, 2) for k, v in mrr.items()}},
+        "payments": {"paid": paid.count(), "pending": Invoice.objects.filter(status="issued").count(), "void": Invoice.objects.filter(status="void").count(),
+                     "in_range": float(paid.filter(paid_at__date__gte=start).aggregate(t=Sum("amount"))["t"] or 0)},
+        "withdrawals": {"platform_total": float(Withdrawal.objects.filter(owner="platform", status="completed").aggregate(t=Sum("amount"))["t"] or 0),
+                        "platform_pending": Withdrawal.objects.filter(owner="platform", status__in=["pending", "processing"]).count()},
+        "by_plan": by_plan, "revenue_by_plan": revenue_by_plan, "near_limits": near[:10],
+        "upcoming_renewals": [{"pharmacy": s.pharmacy.name, "date": s.current_period_end} for s in live.filter(status="active", current_period_end__gte=today, current_period_end__lte=today + td(days=14)).order_by("current_period_end")[:10]],
+        "overdue": [{"pharmacy": s.pharmacy.name, "status": s.status} for s in live.filter(status__in=["past_due", "expired", "suspended"])[:10]],
+        "recent_companies": [{"name": p.name, "created_at": p.created_at} for p in Pharmacy.objects.exclude(status="deleted").order_by("-created_at")[:5]],
+        "totals": {"users": U.objects.filter(is_active=True, tenant__isnull=False).count()},
+    }

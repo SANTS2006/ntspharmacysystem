@@ -286,3 +286,6 @@ CELERY_BEAT_SCHEDULE["purge-expired-backups"] = {"task": "apps.backups.tasks.pur
 MONIME_ACCESS_TOKEN = env("MONIME_ACCESS_TOKEN", default="") or env("MONIME_API_KEY", default="")
 MONIME_SPACE_ID = env("MONIME_SPACE_ID", default="")
 MONIME_WEBHOOK_SECRET = env("MONIME_WEBHOOK_SECRET", default="")
+# True: a pharmacy with no Monime space of its own still takes payments through the platform space. False: it cannot take online payments until it connects one.
+MONIME_TENANT_FALLBACK = env.bool("MONIME_TENANT_FALLBACK", default=True)
+PURGE_AFTER_DAYS = env.int("PURGE_AFTER_DAYS", default=30)  # a deleted company is kept this long before its data can be erased

@@ -1,5 +1,6 @@
 /** One sign-in page per pharmacy (staff and customers alike, routed by role) plus the platform sign-in, registration,
  *  email verification, password recovery and forced password change. */
+import { PhoneInput } from "../../components/ui/PhoneInput";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { ArrowLeft, KeyRound, Lock, LogIn, Mail, MailCheck, Phone, Send, ShieldCheck, Store, User as UserIcon, UserPlus } from "lucide-react";
 import { useState, type ReactNode } from "react";
@@ -83,7 +84,7 @@ export function RegisterPage() {
   const { slug = "" } = useParams();
   const nav = useNavigate(); const { setUser } = useAuth();
   const [error, setError] = useState<string | null>(null);
-  const { register, handleSubmit, watch, formState: { errors, isSubmitting } } = useForm<RegisterForm>({ resolver: zodResolver(registerSchema), defaultValues: { terms: false } });
+  const { register, handleSubmit, watch, setValue, formState: { errors, isSubmitting } } = useForm<RegisterForm>({ resolver: zodResolver(registerSchema), defaultValues: { terms: false } });
   const submit = async ({ confirm: _c, terms, ...v }: RegisterForm) => {
     setError(null);
     try {
@@ -98,7 +99,7 @@ export function RegisterPage() {
           <Notice message={error} />
           <Field label="Full name" icon={UserIcon} autoComplete="name" error={errors.full_name?.message} {...register("full_name")} />
           <Field label="Email" icon={Mail} type="email" autoComplete="email" error={errors.email?.message} {...register("email")} />
-          <Field label="Phone number" icon={Phone} type="tel" required={false} autoComplete="tel" {...register("phone")} />
+          <div className="field-label"><span>Phone number (optional)</span><PhoneInput value={watch("phone") ?? ""} onChange={(v) => setValue("phone", v)} /></div>
           <Field label="Password" icon={Lock} type="password" autoComplete="new-password" error={errors.password?.message} {...register("password")} />
           <PasswordRules value={watch("password")} />
           <Field label="Confirm password" icon={Lock} type="password" autoComplete="new-password" error={errors.confirm?.message} {...register("confirm")} />
