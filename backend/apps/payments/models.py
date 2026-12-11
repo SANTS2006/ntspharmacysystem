@@ -130,3 +130,35 @@ class MobileMoneyCollection(TenantOwnedModel):
             models.CheckConstraint(condition=models.Q(amount__gt=0), name="momo_amount_positive"),
         ]
         ordering = ["-created_at"]
+
+
+class Withdrawal(TimeStampedModel):
+    """Money leaving a balance. owner "platform" = subscription revenue; owner "tenant" = that pharmacy's own business funds.
+    The two never mix: a row belongs to exactly one side, and every query is scoped to it."""
+    class Status(models.TextChoices):
+        PENDING = "pending"        # recorded and funds reserved; not yet accepted by the provider
+        PROCESSING = "processing"
+        COMPLETED = "completed"
+        FAILED = "failed"          # funds are released again
+        CANCELLED = "cancelled"
+
+    owner = models.CharField(max_length=10)  # platform | tenant
+    tenant = models.ForeignKey("tenants.Pharmacy", null=True, blank=True, on_delete=models.PROTECT, related_name="+")
+    reference = models.CharField(max_length=40, unique=True)
+    idempotency_key = models.CharField(max_length=80)
+    amount = models.DecimalField(max_digits=14, decimal_places=2)
+    currency = models.CharField(max_length=3)
+    fee = models.DecimalField(max_digits=14, decimal_places=2, default=Decimal("0"))
+    status = models.CharField(max_length=12, choices=Status.choices, default=Status.PENDING, db_index=True)
+    destination = models.JSONField(default=dict)
+    provider_payout_id = models.CharField(max_length=100, blank=True)
+    detail = models.CharField(max_length=300, blank=True)
+    created_by = models.ForeignKey("accounts.User", null=True, on_delete=models.SET_NULL, related_name="+")
+
+    class Meta:
+        ordering = ["-created_at"]
+        constraints = [
+            models.CheckConstraint(condition=models.Q(amount__gt=0), name="withdrawal_amount_positive"),
+            models.CheckConstraint(condition=(models.Q(owner="platform", tenant__isnull=True) | models.Q(owner="tenant", tenant__isnull=False)), name="withdrawal_owner_matches_tenant"),
+            models.UniqueConstraint(fields=["owner", "tenant", "idempotency_key"], name="uniq_withdrawal_idempotency"),
+        ]

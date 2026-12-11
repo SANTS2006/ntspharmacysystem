@@ -27,7 +27,7 @@ SYSTEM_ROUTES = re.compile(
 PHARMACY_ROUTES = re.compile(
     r"^(?:|about|contact|products|checkout|services|institutional|feedback|orders(?:/\d+)?|menu/[^/]+|login|register|verify|forgot-password"
     r"|admin(?:/(?:login|forgot-password|dashboard|overview|branches|staff|roles|medicines|inventory|procurement|prescriptions(?:/\d+)?|pos"
-    r"|orders(?:/\d+)?|payments|accounting|hr|payroll|my-work|my-salary|reports|engagement|deliveries|customers(?:/\d+)?|pharmacy-settings|subscription|website|website-contact"
+    r"|orders(?:/\d+)?|payments|funds|accounting|hr|payroll|my-work|my-salary|reports|engagement|deliveries|customers(?:/\d+)?|pharmacy-settings|subscription|website|website-contact"
     r"|settings|notifications(?:/\d+)?))?"
     r"|account(?:/(?:dashboard|orders(?:/\d+)?|payments|care|settings|notifications(?:/\d+)?))?)$")
 

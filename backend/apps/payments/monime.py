@@ -146,3 +146,15 @@ def verify_signature(secret: str, header: str, raw_body: bytes, now: float | Non
         return False
     expected = hmac.new(secret.encode(), f"{t}_".encode() + raw_body, hashlib.sha256).digest()
     return hmac.compare_digest(expected, given)
+
+
+# --- Payouts (withdrawals). UNVERIFIED: only the wallet destination shape is documented in what could be read of
+# https://docs.monime.io/apis/versions/caph-2025-08-23/payout/create-payout . Bank and mobile-money destination shapes and the payout
+# webhook events were NOT confirmed, so this is off unless MONIME_PAYOUTS_ENABLED is set after checking it against a real test payout.
+def create_payout(*, key: str, amount_minor: int, currency: str, destination: dict, reference: str) -> dict:
+    return _request("POST", "/v1/payouts", {"amount": {"currency": currency, "value": amount_minor}, "destination": destination,
+                                            "metadata": {"reference": reference}}, idem=key)
+
+
+def retrieve_payout(payout_id: str) -> dict:
+    return _request("GET", f"/v1/payouts/{payout_id}")

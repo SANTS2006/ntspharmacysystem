@@ -1,8 +1,11 @@
 from django.urls import path
 
 from . import views as v
+from . import withdrawal_views as wv
 
 urlpatterns = [
+    path("platform/withdrawals/", wv.PlatformWithdrawalsView.as_view()),
+    path("withdrawals/", wv.TenantWithdrawalsView.as_view()),
     path("webhooks/monime/", v.monime_webhook),
     path("webhooks/monime/<slug:slug>/", v.monime_webhook),  # older per-pharmacy address: same signature check
     path("shop/orders/<int:pk>/pay/", v.PayOrderView.as_view()),

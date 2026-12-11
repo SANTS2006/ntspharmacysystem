@@ -42,6 +42,7 @@ const PosPage = lazy(() => import("./pages/tenant/PosPage"));
 const ord = () => import("./pages/tenant/OrdersPage");
 const StaffOrders = lazy(ord), OrderDetailPage = named(ord, "OrderDetailPage");
 const PaymentsPage = lazy(() => import("./pages/tenant/PaymentsPage"));
+const FundsPage = lazy(() => import("./pages/tenant/FundsPage"));
 const AccountingPage = lazy(() => import("./pages/tenant/AccountingPage"));
 const hr = () => import("./pages/tenant/HrPages");
 const MySalaryPage = named(() => import("./pages/tenant/SalaryPages"), "MySalaryPage");
@@ -119,6 +120,7 @@ export default function App() {
           <Route path="orders" element={<StaffOrders />} />
           <Route path="orders/:orderId" element={<OrderDetailPage />} />
           <Route path="payments" element={<PaymentsPage />} />
+          <Route path="funds" element={<FundsPage />} />
           <Route path="accounting" element={<AccountingPage />} />
           <Route path="hr" element={<HrPage />} />
           <Route path="payroll" element={<PayrollPage />} />

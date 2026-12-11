@@ -10,6 +10,7 @@ export const MODULE_ACCESS = {
   pos: any("pos.sell", "sales.view_branch"),
   orders: any("order.manage"),
   payments: any("accounting.view", "order.manage"),
+  funds: any("accounting.view"),
   deliveries: any("delivery.manage", "delivery.perform"),
   prescriptions: any("prescription.view"),
   medicines: any("medicine.view"),
