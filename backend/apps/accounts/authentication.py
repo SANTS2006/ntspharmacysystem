@@ -6,6 +6,13 @@ class TenantAwareJWTAuthentication(JWTAuthentication):
     """Rejects tokens whose credential_version is stale (password change / revocation), disabled users,
     and users of non-active pharmacies. Token claims are never trusted for tenant identity."""
 
+    def authenticate(self, request):
+        result = super().authenticate(request)
+        if result is not None:
+            from .gating import check
+            check(result[0], request.path)  # unpaid subscription: staff and customers stop, the administrator keeps billing
+        return result
+
     def get_user(self, validated_token):
         user = super().get_user(validated_token)
         if validated_token.get("cv") != user.credential_version:

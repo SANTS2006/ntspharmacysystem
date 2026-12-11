@@ -25,6 +25,7 @@ class Pharmacy(TimeStampedModel):
         ACTIVE = "active", "Active"
         SUSPENDED = "suspended", "Suspended"
         DEACTIVATED = "deactivated", "Deactivated"
+        DELETED = "deleted", "Deleted"
 
     name = models.CharField(max_length=200)
     slug = models.SlugField(max_length=63, unique=True, validators=[slug_validator])
@@ -54,9 +55,42 @@ class Pharmacy(TimeStampedModel):
     def __str__(self):
         return self.name
 
+    deleted_at = models.DateTimeField(null=True, blank=True)
+
     @property
     def is_active_tenant(self) -> bool:
+        """Not suspended or deleted by the platform. Says nothing about the subscription."""
         return self.status == self.Status.ACTIVE
+
+    @property
+    def billing_locked(self) -> bool:
+        sub = getattr(self, "subscription", None) if self.pk else None
+        return bool(sub and sub.locked)
+
+    @property
+    def operational(self) -> bool:
+        """May staff and customers use the pharmacy right now?"""
+        return self.is_active_tenant and not self.billing_locked
+
+    @property
+    def availability(self) -> str:
+        if self.status == self.Status.DELETED:
+            return "deleted"
+        if not self.is_active_tenant:
+            return "suspended"
+        return "subscription" if self.billing_locked else "available"
+
+
+class CompanyStatusHistory(models.Model):
+    pharmacy = models.ForeignKey(Pharmacy, on_delete=models.CASCADE, related_name="status_history")
+    from_status = models.CharField(max_length=20)
+    to_status = models.CharField(max_length=20)
+    reason = models.CharField(max_length=255, blank=True)
+    actor = models.ForeignKey("accounts.User", null=True, on_delete=models.SET_NULL, related_name="+")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at", "-id"]
 
 
 class Branch(TenantOwnedModel):

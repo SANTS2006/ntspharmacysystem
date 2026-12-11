@@ -89,6 +89,9 @@ def authenticate(email: str, password: str, tenant, request=None) -> User:
     if tenant is not None and not tenant.is_active_tenant:
         _log(email, tenant, user, False, "tenant_inactive", request)
         raise AuthError("tenant_inactive", "This pharmacy account is not active.", 403)
+    if tenant is not None and tenant.billing_locked and not (user.role_id and user.role.code == "pharmacy_admin"):
+        _log(email, tenant, user, False, "subscription_inactive", request)
+        raise AuthError("subscription_inactive", "This pharmacy's subscription is inactive. Please contact the business administrator.", 403)
     if user.temp_credentials_expired:
         _log(email, tenant, user, False, "temp_expired", request)
         raise AuthError("credentials_expired", "Temporary credentials expired. Ask your administrator for a new invitation.", 403)

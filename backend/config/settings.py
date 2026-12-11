@@ -246,6 +246,8 @@ from celery.schedules import crontab  # noqa: E402
 CELERY_BEAT_SCHEDULE = {
     "reconcile-pending-payments": {"task": "apps.payments.tasks.reconcile_all", "schedule": crontab(minute="*/10")},
     "daily-stock-alerts": {"task": "apps.inventory.tasks.send_stock_alerts", "schedule": crontab(hour=6, minute=0)},
+    "apply-plan-price-changes": {"task": "apps.billing.tasks.apply_price_changes", "schedule": crontab(hour=0, minute=5)},
+    "billing-lifecycle": {"task": "apps.billing.tasks.run_lifecycle", "schedule": crontab(minute=10)},
 }
 
 

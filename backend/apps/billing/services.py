@@ -20,9 +20,13 @@ def _next_number() -> str:
 
 @transaction.atomic
 def issue_invoice(*, pharmacy, plan: Plan, actor, due_days=14, request=None) -> Invoice:
-    inv = Invoice.objects.create(number=_next_number(), pharmacy=pharmacy, plan=plan, amount=plan.price,
-                                 currency=plan.currency, due_date=timezone.now().date() + timedelta(days=due_days))
-    Subscription.objects.update_or_create(pharmacy=pharmacy, defaults={"plan": plan})
+    # a subscriber stays on the price they agreed to, even if the plan price has changed since
+    sub = Subscription.objects.filter(pharmacy=pharmacy).first()
+    keep = sub is not None and sub.plan_id == plan.pk and sub.agreed_price is not None
+    amount, currency = (sub.agreed_price, sub.agreed_currency) if keep else (plan.price, plan.currency)
+    inv = Invoice.objects.create(number=_next_number(), pharmacy=pharmacy, plan=plan, amount=amount,
+                                 currency=currency, due_date=timezone.now().date() + timedelta(days=due_days))
+    Subscription.objects.update_or_create(pharmacy=pharmacy, defaults={"plan": plan, "agreed_price": amount, "agreed_currency": currency})
     audit.record("billing.invoice_issued", actor=actor, tenant=pharmacy, target=inv, request=request,
                  amount=str(inv.amount))
     inapp.push_staff(pharmacy.pk, "settings.manage", None, kind="billing", level="warning", title=f"New subscription invoice {inv.number}",
@@ -41,8 +45,8 @@ def mark_paid(invoice_id: int, *, method: str, reference: str, actor, request=No
         raise ValidationError({"payment_reference": "This payment reference was already recorded."})
     inv.status, inv.paid_at, inv.payment_method, inv.payment_reference = Invoice.Status.PAID, timezone.now(), method, reference
     inv.save()
-    Subscription.objects.filter(pharmacy=inv.pharmacy).update(
-        status=Subscription.Status.ACTIVE, current_period_end=timezone.now().date() + timedelta(days=31))
+    from . import lifecycle
+    lifecycle.activate_after_payment(inv)
     audit.record("billing.invoice_paid", actor=actor, tenant=inv.pharmacy, target=inv, request=request,
                  method=method, reference=reference)
     inapp.push_staff(inv.pharmacy_id, "settings.manage", None, kind="billing", level="success", title=f"Invoice {inv.number} paid",

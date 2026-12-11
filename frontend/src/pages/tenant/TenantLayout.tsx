@@ -1,5 +1,8 @@
 import { Banknote, BadgeCheck, Boxes, Briefcase, Building2, Calculator, CalendarClock, CreditCard, FileBarChart, HeartHandshake, LayoutDashboard, Package, Pill, Receipt, ScrollText, Shield, ShoppingCart, Store, Truck, UserRound, Users, Globe, Inbox, type LucideIcon } from "lucide-react";
+import { useEffect, useState } from "react";
 import { Navigate, Outlet, useLocation, useParams } from "react-router-dom";
+import Unavailable from "../../components/Unavailable";
+import SubscriptionPage from "./SubscriptionPage";
 import { PageLoader } from "../../components/brand/Brand";
 import { AppShell, type NavGroup } from "../../components/layout/AppShell";
 import { PharmacyNotFound, SystemNotFound } from "../../components/NotFound";
@@ -14,14 +17,20 @@ export default function TenantLayout() {
   const slug = params.slug ?? "";
   const unknown = params["*"] !== undefined; // only the catch-all route sets this
   const { pathname, search } = useLocation();
-  const { user, loading } = useAuth();
+  const { user, loading, signOut } = useAuth();
   const site = useSiteQuery(slug);
+  const [locked, setLocked] = useState(false);
+  useEffect(() => { const on = () => setLocked(true); window.addEventListener("subscription-inactive", on); return () => window.removeEventListener("subscription-inactive", on); }, []);
   if (loading || site.isLoading) return <PageLoader label="Opening your workspace…" brand={brandOf(site.data)} />;
   if (site.error instanceof ApiError && site.error.status === 404) return <SystemNotFound />;
   if (unknown && (!user || user.tenant_slug !== slug || user.role === "customer")) return <PharmacyNotFound />;
   if (!user || user.is_platform_admin || user.tenant_slug !== slug) return <Navigate to={`/${slug}/login`} replace />;
   if (user.role === "customer") return <Navigate to={`/${slug}/account/dashboard`} replace />;
   if (user.must_change_password) return <Navigate to="/change-password" replace state={{ slug }} />;
+  if (locked) { // unpaid subscription: only the administrator keeps billing; everyone else sees the unavailable page
+    if (user.role !== "pharmacy_admin") return <Unavailable kind="suspended" info={{ name: site.data?.name }} />;
+    return (<main className="mx-auto max-w-4xl space-y-4 p-4 sm:p-8"><p role="alert" className="alert alert-warning">Your pharmacy is paused until the subscription is paid. Your data is safe, and staff and customers are locked out until payment is confirmed.<button className="btn-link ml-3" onClick={() => signOut({ brand: brandOf(site.data), to: `/${slug}` })}>Sign out</button></p><SubscriptionPage /></main>);
+  }
   const base = `/${slug}/admin`;
   const segment = pathname.slice(base.length + 1).split("/")[0] as Module;
   if (segment in MODULE_ACCESS && !allowed(user, segment)) return <Navigate to={`${base}/dashboard${search}`} replace />;

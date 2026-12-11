@@ -422,7 +422,7 @@ def ensure_qr_token(branch: Branch) -> str:
 
 def resolve_qr(token: str) -> Branch:
     branch = Branch.all_objects.select_related("tenant").filter(qr_token=token, status="active").first()
-    if branch is None or not branch.tenant.is_active_tenant:
+    if branch is None or not branch.tenant.operational:
         from rest_framework.exceptions import NotFound
         raise NotFound()
     return branch

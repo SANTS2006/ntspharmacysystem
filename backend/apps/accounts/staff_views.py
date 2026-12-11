@@ -6,6 +6,7 @@ from rest_framework.generics import GenericAPIView, ListAPIView, ListCreateAPIVi
 from rest_framework.response import Response
 
 from apps.audit import services as audit
+from apps.billing import entitlements
 from apps.core.views import TenantContextMixin
 from apps.core.links import site_url
 from apps.notifications.services import render_branded_html, send_email
@@ -136,6 +137,7 @@ class StaffListCreateView(TenantContextMixin, StaffScopedMixin, ListCreateAPIVie
         d, actor, tenant = dict(serializer.validated_data), self.request.user, self.request.tenant
         invite = d.pop("use_invitation", True)
         held = d.pop("held_roles")
+        entitlements.check_user_limit(tenant)
         user = User.objects.create_user(tenant=tenant, created_by=actor, password=None, **d)
         user.assigned_roles.set(held)
         urls = site_url(tenant.slug, "/login")
@@ -173,6 +175,8 @@ class StaffDetailView(TenantContextMixin, StaffScopedMixin, RetrieveUpdateAPIVie
         old_held = sorted(r.code for r in old.held_roles())
         serializer.validated_data.pop("use_invitation", None)
         held = serializer.validated_data.pop("held_roles", None)
+        if serializer.validated_data.get("is_active") and not old_active:
+            entitlements.check_user_limit(self.request.tenant)  # switching someone back on uses a seat
         user = serializer.save()
         if held is not None:
             user.assigned_roles.set(held)

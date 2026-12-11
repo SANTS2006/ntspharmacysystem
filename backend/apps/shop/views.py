@@ -167,7 +167,7 @@ class RegisterIn(serializers.Serializer):
 
 def _tenant_from_hint(request):
     t = resolve_hint(request)
-    if t is None or not t.is_active_tenant:
+    if t is None or not t.operational:
         raise NotFound()
     return t
 

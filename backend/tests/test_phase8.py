@@ -204,7 +204,7 @@ def test_public_catalogue_hides_restricted_and_private_data(env):
     assert [b["name"] for b in c.get("/api/v1/public/pharmacies/greenlife/branches/").data] == ["Main Branch", "Second"]
     g = Pharmacy.objects.get(slug="greenlife")
     env_admin = platform_client(User.objects.get(email="root@platform.test"))
-    env_admin.post(f"/api/v1/platform/pharmacies/{g.pk}/suspend/", {}, format="json")
+    env_admin.post(f"/api/v1/platform/pharmacies/{g.pk}/suspend/", {"reason": "test"}, format="json")
     assert c.get("/api/v1/public/pharmacies/greenlife/catalogue/").status_code == 404
 
 
@@ -425,7 +425,7 @@ def test_qr_menu_disabled_when_pharmacy_suspended(env):
     env["admin"].get(f"/api/v1/branches/{env['main'].pk}/qr/")
     token = Branch.all_objects.get(pk=env["main"].pk).qr_token
     pc = platform_client(User.objects.get(email="root@platform.test"))
-    pc.post(f"/api/v1/platform/pharmacies/{env['g'].pk}/suspend/", {}, format="json")
+    pc.post(f"/api/v1/platform/pharmacies/{env['g'].pk}/suspend/", {"reason": "test"}, format="json")
     assert api().get(f"/api/v1/public/menu/{token}/").status_code == 404
 
 

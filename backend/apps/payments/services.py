@@ -395,4 +395,4 @@ def tenants_with_pending_payments():
         ids = set(PaymentAttempt.all_objects.filter(status__in=[A.INITIATED, A.PENDING]).values_list("tenant_id", flat=True))
         ids |= set(MobileMoneyCollection.all_objects.filter(status__in=OPEN_COLLECTION).values_list("tenant_id", flat=True))
     from apps.tenants.models import Pharmacy
-    return [t for t in Pharmacy.objects.filter(pk__in=ids) if t.is_active_tenant]
+    return [t for t in Pharmacy.objects.filter(pk__in=ids) if t.operational]

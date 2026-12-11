@@ -32,7 +32,7 @@ class TenantContextMixin:
             tenant = user.tenant
         else:
             tenant = hinted
-            if tenant is not None and not user.is_authenticated and not tenant.is_active_tenant:
+            if tenant is not None and not user.is_authenticated and not tenant.operational:
                 tenant = None
         request.tenant = tenant
         self._tenant_token = set_current_tenant(tenant)

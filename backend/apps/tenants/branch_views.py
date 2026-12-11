@@ -4,6 +4,7 @@ from rest_framework.generics import ListCreateAPIView, RetrieveUpdateAPIView
 from apps.accounts.models import User
 from apps.accounts.permissions import HasTenantPermission
 from apps.audit import services as audit
+from apps.billing import entitlements
 from apps.core.views import TenantContextMixin
 
 from .models import Branch
@@ -50,6 +51,7 @@ class BranchListCreateView(TenantContextMixin, BranchScopedMixin, ListCreateAPIV
         if self.request.user.is_branch_scoped:  # defensive: branch-scoped users never create branches
             from rest_framework.exceptions import PermissionDenied
             raise PermissionDenied("Branch-scoped users cannot create branches.")
+        entitlements.check_branch_limit(self.request.tenant)
         b = serializer.save()
         audit.record("branch.created", actor=self.request.user, target=b, branch_id=b.pk, request=self.request, code=b.code)
 
@@ -61,6 +63,8 @@ class BranchDetailView(TenantContextMixin, BranchScopedMixin, RetrieveUpdateAPIV
     http_method_names = ["get", "patch", "head", "options"]
 
     def perform_update(self, serializer):
+        if serializer.validated_data.get("status") == "active" and serializer.instance.status != "active":
+            entitlements.check_branch_limit(self.request.tenant)  # re-opening a branch uses a slot too
         b = serializer.save()
         audit.record("branch.updated", actor=self.request.user, target=b, branch_id=b.pk, request=self.request,
                      fields=sorted(serializer.validated_data))

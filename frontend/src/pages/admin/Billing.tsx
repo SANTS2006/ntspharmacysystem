@@ -5,9 +5,9 @@ import { DataTable, FormModal, PageHeader, StatCard, StatusBadge, Tabs, errorMes
 import { ServerTable, type ApiPage } from "../../components/ui/ServerTable";
 import { api } from "../../lib/api";
 import { day, money } from "../../lib/format";
+import PlanManager, { type Plan, planBody, planFields } from "./PlanManager";
 
 interface Invoice { id: number; number: string; pharmacy_name: string; amount: string; currency: string; status: string; due_date: string; refunded_amount: string; payment_method: string }
-interface Plan { id: number; name: string; code: string; price: string; currency: string; interval: string; max_branches: number; max_users: number; is_active: boolean }
 interface Revenue { collected: string; refunded: string; net_revenue: string; outstanding: string }
 
 export default function Billing() {
@@ -32,12 +32,11 @@ export default function Billing() {
         filters={[{ name: "status", label: "All statuses", options: [["issued", "Issued"], ["paid", "Paid"], ["refunded", "Refunded"], ["void", "Void"]] }]}
         columns={[{ key: "number", header: "Invoice", render: (i) => <b>{i.number}</b> }, { key: "pharmacy", header: "Pharmacy", render: (i) => i.pharmacy_name }, { key: "amount", header: "Amount", align: "right", render: (i) => <><b>{money(i.amount, i.currency)}</b>{Number(i.refunded_amount) > 0 && <span className="block text-xs text-warning">refunded {money(i.refunded_amount)}</span>}</> }, { key: "due", header: "Due", render: (i) => day(i.due_date) }, { key: "status", header: "Status", render: (i) => <StatusBadge status={i.status} /> }, { key: "method", header: "Paid by", render: (i) => i.payment_method.replace(/_/g, " ") || "—" },
           { key: "actions", header: "Actions", align: "right", render: (i) => <span className="inline-flex gap-1.5">{i.status === "issued" && <><button className="btn-link" onClick={() => pay(i)}>Record payment</button><button className="btn-link btn-link-danger" onClick={async () => { if (await confirm({ title: "Delete this invoice?", message: `${i.number} is voided and can no longer be paid.`, confirmLabel: "Void invoice", danger: true })) act(i.id, "void", {}, "Invoice voided."); }}>Void</button></>}{i.status === "paid" && <button className="btn-link" onClick={() => refund(i)}>Refund</button>}</span> }]} />}
-      {tab === "plans" && <DataTable<Plan> rows={plans.data} loading={plans.isLoading} rowKey={(x) => x.id} empty="No plans yet."
-        columns={[{ key: "name", header: "Plan", render: (x) => <><b className="block">{x.name}</b><span className="text-xs text-muted">{x.code}</span></> }, { key: "price", header: "Price", align: "right", render: (x) => <b>{money(x.price, x.currency)}</b>, sort: (x) => Number(x.price) }, { key: "interval", header: "Billed", render: (x) => <span className="capitalize">{x.interval}</span> }, { key: "branches", header: "Branches", align: "center", render: (x) => x.max_branches }, { key: "users", header: "Users", align: "center", render: (x) => x.max_users }, { key: "status", header: "Status", render: (x) => <StatusBadge status={x.is_active ? "active" : "inactive"} /> }]} />}
-      {dialog === "invoice" && <FormModal title="Issue invoice" submitLabel="Issue invoice" onClose={() => setDialog(null)} fields={[{ name: "pharmacy", label: "Pharmacy", type: "select", wide: true, options: (pharmacies.data?.results ?? []).map((x) => [String(x.id), x.name]) }, { name: "plan", label: "Plan", type: "select", wide: true, options: (plans.data ?? []).filter((x) => x.is_active).map((x) => [String(x.id), `${x.name} (${x.currency} ${x.price})`]) }]}
+      {tab === "plans" && <PlanManager plans={plans.data} loading={plans.isLoading} />}
+      {dialog === "invoice" && <FormModal title="Issue invoice" submitLabel="Issue invoice" onClose={() => setDialog(null)} fields={[{ name: "pharmacy", label: "Pharmacy", type: "select", wide: true, options: (pharmacies.data?.results ?? []).map((x) => [String(x.id), x.name]) }, { name: "plan", label: "Plan", type: "select", wide: true, options: (plans.data ?? []).filter((x) => x.status === "active").map((x) => [String(x.id), `${x.name} (${x.currency} ${x.price})`]) }]}
         onSubmit={async (v) => { await api("/platform/billing/invoices/issue/", { method: "POST", body: v }); done("Invoice issued."); }} />}
-      {dialog === "plan" && <FormModal title="Create plan" submitLabel="Create plan" onClose={() => setDialog(null)} fields={[{ name: "name", label: "Plan name" }, { name: "code", label: "Plan code" }, { name: "price", label: "Price", type: "number", min: 0.01, step: "0.01" }, { name: "currency", label: "Currency", type: "select", defaultValue: "SLE", options: [["SLE", "SLE"], ["USD", "USD"]] }, { name: "interval", label: "Billing interval", type: "select", defaultValue: "monthly", options: [["monthly", "Monthly"], ["yearly", "Yearly"]] }, { name: "max_branches", label: "Maximum branches", type: "number", min: 1, step: "1", defaultValue: 1 }, { name: "max_users", label: "Maximum users", type: "number", min: 1, step: "1", defaultValue: 10 }]}
-        onSubmit={async (v) => { await api("/platform/billing/plans/", { method: "POST", body: v }); done("Plan created."); }} />}
+      {dialog === "plan" && <FormModal title="Create plan" submitLabel="Create plan" onClose={() => setDialog(null)} fields={planFields()}
+        onSubmit={async (v) => { await api("/platform/billing/plans/", { method: "POST", body: planBody(v) }); done("Plan created."); }} />}
     </div>
   );
 }

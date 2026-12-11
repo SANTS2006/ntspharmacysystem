@@ -154,8 +154,8 @@ def test_public_branding_active_only_and_no_sensitive_fields(two_pharmacies):
     assert r.status_code == 200 and r.data["name"] == "Green Life Pharmacy"
     assert not ({"license_number", "registration_number", "status", "settings", "id"} & set(r.data))
     g = Pharmacy.objects.get(slug="greenlife")
-    two_pharmacies.post(f"/api/v1/platform/pharmacies/{g.pk}/suspend/", {}, format="json")
-    assert api().get("/api/v1/public/pharmacies/greenlife/").status_code == 404
+    two_pharmacies.post(f"/api/v1/platform/pharmacies/{g.pk}/suspend/", {"reason": "test"}, format="json")
+    assert api().get("/api/v1/public/pharmacies/greenlife/").status_code == 403
     assert api().get("/api/v1/public/pharmacies/nope/").status_code == 404
 
 

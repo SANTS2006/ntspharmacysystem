@@ -34,14 +34,19 @@ class PharmacyRegistrationSerializer(PharmacySerializer):
     admin_email = serializers.EmailField()
     admin_phone = serializers.CharField(max_length=30, required=False, allow_blank=True)
     use_invitation = serializers.BooleanField(default=False)
+    plan = serializers.PrimaryKeyRelatedField(queryset=__import__("apps.billing.models", fromlist=["Plan"]).Plan.objects.filter(is_active=True, archived_at__isnull=True), required=False, allow_null=True)
 
     class Meta(PharmacySerializer.Meta):
-        fields = READ_FIELDS + ["admin_full_name", "admin_email", "admin_phone", "use_invitation"]
+        fields = READ_FIELDS + ["admin_full_name", "admin_email", "admin_phone", "use_invitation", "plan"]
 
 
 class PharmacyListCreateView(ListCreateAPIView):
     permission_classes = [IsPlatformAdmin]
     queryset = Pharmacy.objects.all()
+
+    def get_queryset(self):  # deleted companies live in their own list
+        qs = super().get_queryset()
+        return qs if self.request.query_params.get("status") == "deleted" else qs.exclude(status="deleted")
     filterset_fields = ["status", "country"]
     search_fields = ["name", "slug", "city"]
     ordering_fields = ["name", "created_at"]
@@ -54,7 +59,7 @@ class PharmacyListCreateView(ListCreateAPIView):
         s.is_valid(raise_exception=True)
         data = dict(s.validated_data)
         extra = {k: data.pop(k, "" if k == "admin_phone" else None) for k in
-                 ["admin_full_name", "admin_email", "admin_phone", "use_invitation"]}
+                 ["admin_full_name", "admin_email", "admin_phone", "use_invitation", "plan"]}
         pharmacy = services.register_pharmacy(actor=request.user, request=request, **extra, **data)
         return Response(PharmacySerializer(pharmacy).data, status=status.HTTP_201_CREATED)
 
@@ -170,3 +175,27 @@ class PharmacyDetailExtrasView(APIView):
             "user_count": User.objects.filter(tenant=pharmacy).count(),
             "subscription": {"plan": sub.plan.name, "status": sub.status, "current_period_end": sub.current_period_end} if sub else None,
         })
+
+
+class DeleteView(PharmacyStatusView):
+    target_status = Pharmacy.Status.DELETED
+
+
+class RestoreView(PharmacyStatusView):
+    """Only a deleted company can be restored; it returns active (an unpaid subscription still keeps it locked)."""
+    target_status = Pharmacy.Status.ACTIVE
+
+    def post(self, request, pk):
+        if get_object_or_404(Pharmacy, pk=pk).status != Pharmacy.Status.DELETED:
+            from rest_framework.exceptions import ValidationError
+            raise ValidationError({"detail": "Only a deleted pharmacy can be restored."})
+        return super().post(request, pk)
+
+
+class StatusHistoryView(APIView):
+    permission_classes = [IsPlatformAdmin]
+
+    def get(self, request, pk):
+        p = get_object_or_404(Pharmacy, pk=pk)
+        return Response([{"from": h.from_status, "to": h.to_status, "reason": h.reason, "by": h.actor.full_name if h.actor_id else "", "at": h.created_at}
+                         for h in p.status_history.select_related("actor")])

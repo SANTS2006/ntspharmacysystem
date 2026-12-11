@@ -24,7 +24,7 @@ def authenticate(raw):
         return None
     if user.is_platform_admin:  # personal notifications only: no tenant topics
         return user, [user_group(0, user.pk)], int(tok["exp"])
-    if user.tenant is None or not user.tenant.is_active_tenant:
+    if user.tenant is None or not user.tenant.operational:
         return None
     groups = [user_group(user.tenant_id, user.pk)]
     if user.role is not None and user.role.code != "customer":

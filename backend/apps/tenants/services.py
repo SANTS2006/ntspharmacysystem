@@ -17,7 +17,7 @@ def pharmacy_urls(pharmacy: Pharmacy) -> dict:
 
 
 @transaction.atomic
-def register_pharmacy(*, actor, admin_full_name, admin_email, admin_phone="", use_invitation=False, request=None,
+def register_pharmacy(*, actor, admin_full_name, admin_email, admin_phone="", use_invitation=False, plan=None, request=None,
                       **pharmacy_fields) -> Pharmacy:
     """Create tenant + default roles + main branch + admin account + credential issuance (+ audit + email)."""
     pharmacy = Pharmacy.objects.create(status=Pharmacy.Status.ACTIVE, **pharmacy_fields)
@@ -42,6 +42,9 @@ def register_pharmacy(*, actor, admin_full_name, admin_email, admin_phone="", us
         credential_text = (f"Temporary password: {temp}\nIt expires in {settings.TEMP_CREDENTIAL_TTL_HOURS} hours "
                            "and you will be required to change it at first login.")
         method = "temporary_password"
+    if plan is not None:
+        from apps.billing import lifecycle
+        lifecycle.start_subscription(pharmacy, plan, actor=actor, request=request)
     audit.record("platform.pharmacy_registered", actor=actor, tenant=pharmacy, target=pharmacy, request=request,
                  slug=pharmacy.slug)
     audit.record("auth.credentials_issued", actor=actor, tenant=pharmacy, target=admin, request=request, method=method)
@@ -99,11 +102,49 @@ def update_administrator(pharmacy: Pharmacy, *, actor, request=None, admin_full_
     return admin
 
 
+STATUS_TEXT = {
+    "suspended": ("suspended", "Your pharmacy has been suspended by the platform team. Staff and customers cannot use it until it is reactivated."),
+    "active": ("active again", "Your pharmacy is active again."),
+    "deleted": ("removed", "Your pharmacy has been removed from the platform. Contact the platform team if you believe this is a mistake."),
+}
+# what each action may start from; anything else is refused
+FROM = {"suspended": {"active", "pending", "deactivated"}, "deactivated": {"active", "suspended"}, "active": {"suspended", "deactivated", "pending"},
+        "deleted": {"active", "suspended", "deactivated", "pending"}}
+
+
 @transaction.atomic
 def set_status(pharmacy: Pharmacy, status: str, *, actor, reason="", request=None) -> Pharmacy:
-    previous = pharmacy.status
+    """Suspend, activate or delete a company. Reasons are mandatory when access is taken away; every move is recorded and sessions end."""
+    from django.db.models import F
+    from django.utils import timezone
+    from rest_framework.exceptions import ValidationError
+    from .models import CompanyStatusHistory
+    pharmacy = Pharmacy.objects.select_for_update().get(pk=pharmacy.pk)
+    previous, reason = pharmacy.status, (reason or "").strip()[:255]
+    if previous == status:
+        raise ValidationError({"detail": f"This pharmacy is already {status}."})
+    if previous == Pharmacy.Status.DELETED and status != Pharmacy.Status.ACTIVE:
+        raise ValidationError({"detail": "Restore a deleted pharmacy before changing its status."})
+    if status in ("suspended", "deleted") and not reason:
+        raise ValidationError({"reason": "A reason is required."})
     pharmacy.status, pharmacy.status_reason = status, reason
-    pharmacy.save(update_fields=["status", "status_reason", "updated_at"])
-    audit.record(f"platform.pharmacy_{status}", actor=actor, tenant=pharmacy, target=pharmacy, request=request,
-                 previous=previous, reason=reason)
+    fields = ["status", "status_reason", "updated_at"]
+    if status == Pharmacy.Status.DELETED:
+        pharmacy.deleted_at = timezone.now()
+        fields.append("deleted_at")
+    elif previous == Pharmacy.Status.DELETED:
+        pharmacy.deleted_at = None
+        fields.append("deleted_at")
+    pharmacy.save(update_fields=fields)
+    CompanyStatusHistory.objects.create(pharmacy=pharmacy, from_status=previous, to_status=status, reason=reason, actor=actor)
+    if status != Pharmacy.Status.ACTIVE:
+        User.objects.filter(tenant=pharmacy).update(credential_version=F("credential_version") + 1)  # every issued token dies
+    action = "restored" if previous == Pharmacy.Status.DELETED else status
+    audit.record(f"platform.pharmacy_{action}", actor=actor, tenant=pharmacy, target=pharmacy, request=request, previous=previous, reason=reason)
+    word, body = STATUS_TEXT.get(status, (status, ""))
+    from apps.notifications import inapp
+    for a in User.objects.filter(User.holding("pharmacy_admin"), tenant=pharmacy, is_active=True).distinct():
+        send_email(to=a.email, subject=f"{pharmacy.name} is {word}", tenant=pharmacy, template="company_status",
+                   text=f"Hello {a.full_name},\n{body}" + (f"\nReason: {reason}" if reason and status != "deleted" else ""))
+    inapp.push_staff(pharmacy.pk, "settings.manage", None, kind="account", level="error" if status != "active" else "success", title=f"Pharmacy {word}", body=body)
     return pharmacy

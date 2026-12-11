@@ -29,9 +29,14 @@ class PharmacyBrandingView(APIView):
     authentication_classes = []
 
     def get(self, request, slug):
-        p = Pharmacy.objects.filter(slug=slug, status=Pharmacy.Status.ACTIVE).first()
+        p = Pharmacy.objects.filter(slug=slug).first()
         if p is None:
             raise NotFound()
+        if p.availability != "available":  # the website shows an "unavailable" page; no reasons or finances are revealed
+            gone = p.availability == "deleted"
+            return Response({"success": False, "error": {"code": "tenant_deleted" if gone else "tenant_unavailable", "message": "This pharmacy is not available.",
+                                                         "details": {"name": p.name, "primary_color": p.primary_color, "contact_email": p.contact_email, "contact_phone": p.contact_phone}}},
+                            status=410 if gone else 403)
         return Response({
             "name": p.name, "slug": p.slug, "description": p.description,
             "logo": request.build_absolute_uri(p.logo.url) if p.logo else None,

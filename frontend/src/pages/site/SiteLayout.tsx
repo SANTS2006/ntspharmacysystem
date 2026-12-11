@@ -3,6 +3,7 @@ import { createContext, Suspense, useContext, useEffect, type CSSProperties } fr
 import { Link, NavLink, Outlet, useLocation, useParams } from "react-router-dom";
 import { Loading, PageLoader, BrandProvider } from "../../components/brand/Brand";
 import { SiteNotFound, SystemNotFound } from "../../components/NotFound";
+import Unavailable, { type UnavailableInfo } from "../../components/Unavailable";
 import { ThemeToggle } from "../../components/layout/AppShell";
 import { PageBoundary } from "../../components/ui/PageBoundary";
 import { MobileMenu } from "../../components/site/motion";
@@ -46,6 +47,8 @@ export default function SiteLayout() {
   useEffect(() => { window.scrollTo(0, 0); }, [pathname]);
   if (q.isLoading) return <PageLoader label="Opening the pharmacy…" />;
   if (q.error instanceof ApiError && q.error.status === 404) return <SystemNotFound />; // no such pharmacy
+  if (q.error instanceof ApiError && (q.error.code === "tenant_unavailable" || q.error.code === "tenant_deleted"))
+    return <Unavailable kind={q.error.code === "tenant_deleted" ? "deleted" : "suspended"} info={q.error.details as UnavailableInfo} />;
   if (!q.data) return <main className="grid min-h-screen place-items-center p-6"><div className="w-full max-w-md"><ErrorState onRetry={() => q.refetch()}>This pharmacy could not be loaded. Check your connection.</ErrorState></div></main>;
   const s = q.data;
   const brand = brandOf(s);

@@ -131,7 +131,8 @@ class RefreshView(APIView):
             old = RefreshToken(raw)
             user = User.objects.select_related("tenant").get(pk=old["user_id"])
             if old.get("cv") != user.credential_version or not user.is_active or (
-                    user.tenant_id and not user.tenant.is_active_tenant):
+                    user.tenant_id and (not user.tenant.is_active_tenant or (
+                        user.tenant.billing_locked and not (user.role_id and user.role.code == "pharmacy_admin")))):
                 raise TokenError("revoked")
             old.blacklist()
         except (TokenError, User.DoesNotExist, KeyError):
